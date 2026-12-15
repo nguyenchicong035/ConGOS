@@ -19,9 +19,9 @@ use windows::Win32::System::WinRT::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowW, GWLP_USERDATA,
-    GetMessageW, GetWindowLongPtrW, HWND_MESSAGE, PostMessageW, PostQuitMessage, RegisterClassW,
-    RegisterWindowMessageW, SetTimer, KillTimer, SetWindowLongPtrW, TranslateMessage, WM_APP,
-    WM_DESTROY, WM_NCDESTROY, WM_RBUTTONUP, WM_LBUTTONUP, WM_TIMER, WNDCLASSW,
+    GetMessageW, GetWindowLongPtrW, KillTimer, PostMessageW, PostQuitMessage, RegisterClassW,
+    RegisterWindowMessageW, SetTimer, SetWindowLongPtrW, TranslateMessage, WM_APP, WM_DESTROY,
+    WM_LBUTTONUP, WM_NCDESTROY, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{PCWSTR, w};
 
@@ -99,7 +99,22 @@ fn run() -> windows::core::Result<()> {
             ..Default::default()
         };
         RegisterClassW(&wc);
-        let hwnd = CreateWindowExW(Default::default(), HOST_CLASS, w!("ConGOSHost"), Default::default(), 0, 0, 0, 0, Some(HWND_MESSAGE), None, Some(inst.into()), None)?;
+        // Hidden top-level tool window (not HWND_MESSAGE) so broadcast messages
+        // like TaskbarCreated reach the host when Windows Explorer restarts.
+        let hwnd = CreateWindowExW(
+            WS_EX_TOOLWINDOW,
+            HOST_CLASS,
+            w!("ConGOSHost"),
+            WS_POPUP,
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+            Some(inst.into()),
+            None,
+        )?;
 
         let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from)).unwrap_or_else(|| PathBuf::from("."));
         let dev = RenderDev::new()?;

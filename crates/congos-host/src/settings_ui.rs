@@ -7,7 +7,7 @@ use windows::UI::Composition::Desktop::DesktopWindowTarget;
 use windows::UI::Composition::{
     CompositionDrawingSurface, CompositionGraphicsDevice, CompositionStretch, Compositor, SpriteVisual,
 };
-use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM, LRESULT};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Direct2D::Common::{D2D1_COLOR_F, D2D_RECT_F};
 use windows::Win32::Graphics::Direct2D::{
     D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_ROUNDED_RECT, D2D1CreateFactory,
@@ -40,11 +40,11 @@ use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA,
-    GetClientRect, GetWindowLongPtrW, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, LoadCursorW, MINMAXINFO,
-    PostMessageW, RegisterClassExW, SW_RESTORE, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, WM_ACTIVATE, WM_APP,
-    WM_CLOSE, WM_DPICHANGED, WM_GETMINMAXINFO, WM_LBUTTONDOWN, WM_NCDESTROY, WM_SIZE, WNDCLASSEXW,
-    WS_EX_NOREDIRECTIONBITMAP, WS_OVERLAPPEDWINDOW, IsIconic,
+    GetClientRect, GetWindowLongPtrW, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, IsIconic, LoadCursorW,
+    MINMAXINFO, PostMessageW, RegisterClassExW, SW_RESTORE, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+    WM_ACTIVATE, WM_APP, WM_CLOSE, WM_DPICHANGED, WM_GETMINMAXINFO, WM_LBUTTONDOWN, WM_NCDESTROY,
+    WM_SIZE, WNDCLASSEXW, WS_EX_NOREDIRECTIONBITMAP, WS_OVERLAPPEDWINDOW,
 };
 use windows::core::{BOOL, HSTRING, Interface, PCWSTR, Result, w};
 
@@ -460,7 +460,6 @@ impl SettingsWin {
                 return;
             };
 
-            // Sidebar background
             fill_rr(&ctx, &brush, Rect { x: 0.0, y: 0.0, w: SIDEBAR_W, h }, 0.0, rgba(0x12, 0x12, 0x16, 0x99));
             draw_text(&ctx, dwrite, &brush, "ConGOS", Rect { x: 20.0, y: 18.0, w: 180.0, h: 28.0 }, 20.0, 700, false, rgba(0xFF, 0xFF, 0xFF, 0xFF));
             draw_text(&ctx, dwrite, &brush, concat!("v", env!("CARGO_PKG_VERSION"), " • WinRust"), Rect { x: 20.0, y: 46.0, w: 180.0, h: 18.0 }, 11.5, 400, false, rgba(0xA0, 0xA4, 0xB0, 0xFF));
@@ -490,17 +489,17 @@ impl SettingsWin {
                     draw_toggle_row(&ctx, dwrite, &brush, &mut hits, cx, &mut y, cw, "Khởi động cùng Windows", "Tự mở ConGOS khi đăng nhập", cfg.general.start_with_windows, HitAction::ToggleAutostart);
                     draw_toggle_row(&ctx, dwrite, &brush, &mut hits, cx, &mut y, cw, "Tự động kiểm tra cập nhật", REPO_URL, cfg.general.auto_update, HitAction::ToggleAutoUpdate);
 
-                    let status_text = match update {
-                        UpdateState::Idle => "Sẵn sàng kiểm tra từ github.com/nguyenchicong035/ConGOS",
-                        UpdateState::Checking => "Đang kiểm tra bản phát hành mới...",
-                        UpdateState::Latest => "Đang dùng phiên bản mới nhất",
-                        UpdateState::Ready { version, .. } => &format!("Đã tải xong bản {version} — sẵn sàng cài đặt"),
-                        UpdateState::Error(e) => e.as_str(),
+                    let status_text: String = match update {
+                        UpdateState::Idle => "Sẵn sàng kiểm tra từ github.com/nguyenchicong035/ConGOS".into(),
+                        UpdateState::Checking => "Đang kiểm tra bản phát hành mới...".into(),
+                        UpdateState::Latest => "Đang dùng phiên bản mới nhất".into(),
+                        UpdateState::Ready { version, .. } => format!("Đã tải xong bản {version} — sẵn sàng cài đặt"),
+                        UpdateState::Error(e) => e.clone(),
                     };
                     let card = Rect { x: cx, y, w: cw, h: 66.0 };
                     fill_rr(&ctx, &brush, card, 10.0, rgba(0xFF, 0xFF, 0xFF, 0x10));
                     draw_text(&ctx, dwrite, &brush, "Cập nhật ConGOS", Rect { x: cx + 14.0, y: y + 10.0, w: cw - 190.0, h: 20.0 }, 13.5, 600, false, rgba(0xFF, 0xFF, 0xFF, 0xFF));
-                    draw_text(&ctx, dwrite, &brush, status_text, Rect { x: cx + 14.0, y: y + 32.0, w: cw - 190.0, h: 20.0 }, 11.5, 400, false, rgba(0xB0, 0xB5, 0xC0, 0xFF));
+                    draw_text(&ctx, dwrite, &brush, &status_text, Rect { x: cx + 14.0, y: y + 32.0, w: cw - 190.0, h: 20.0 }, 11.5, 400, false, rgba(0xB0, 0xB5, 0xC0, 0xFF));
                     let btn = Rect { x: cx + cw - 160.0, y: y + 17.0, w: 146.0, h: 32.0 };
                     let (btn_lbl, act) = if matches!(update, UpdateState::Ready { .. }) {
                         ("Cài đặt ngay", HitAction::InstallUpdate)
