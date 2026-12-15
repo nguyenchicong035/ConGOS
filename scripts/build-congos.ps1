@@ -6,7 +6,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
-$Work = Join-Path $Root "build_src"
+$Work = Join-Path (Split-Path -Parent $Root) "congos_build_src"
 $Dist = Join-Path $Root "dist"
 
 $AuthorName = "CongDev"
