@@ -30,7 +30,6 @@ use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory2, DXGI_CREATE_FACTORY_FLAGS, DXGI_GPU_PREFERENCE_MINIMUM_POWER, IDXGIAdapter1,
     IDXGIDevice, IDXGIFactory6,
 };
-use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::WinRT::Composition::{
     ICompositionDrawingSurfaceInterop, ICompositorDesktopInterop, ICompositorInterop,
@@ -250,6 +249,7 @@ struct SettingsWin {
     nav_idx: usize,
     nav_scroll: f32,
     scroll: f32,
+    cursor_x: f32,
     drag: Option<DragSlider>,
     cfg: ConGOSConfig,
     update: UpdateState,
@@ -340,6 +340,7 @@ fn create(dev: &RenderDev, host_hwnd: HWND, cfg: ConGOSConfig, update: UpdateSta
             nav_idx: 0,
             nav_scroll: 0.0,
             scroll: 0.0,
+            cursor_x: SIDEBAR_W + 20.0,
             drag: None,
             cfg,
             update,
@@ -431,24 +432,20 @@ impl SettingsWin {
             }
             WM_LBUTTONDOWN => {
                 let (x, y) = self.dip(lparam);
+                self.cursor_x = x;
                 self.on_down(x, y);
             }
-            WM_MOUSEMOVE if self.drag.is_some() => {
+            WM_MOUSEMOVE => {
                 let (x, _) = self.dip(lparam);
-                self.on_drag(x);
+                self.cursor_x = x;
+                if self.drag.is_some() {
+                    self.on_drag(x);
+                }
             }
             WM_LBUTTONUP if self.drag.is_some() => self.on_drag_end(),
             WM_MOUSEWHEEL => {
                 let delta = ((wparam.0 >> 16) & 0xFFFF) as i16 as f32;
-                let mut pt = POINT {
-                    x: (lparam.0 & 0xFFFF) as i16 as i32,
-                    y: ((lparam.0 >> 16) & 0xFFFF) as i16 as i32,
-                };
-                unsafe {
-                    let _ = ScreenToClient(self.hwnd, &mut pt);
-                }
-                let cx = pt.x as f32 / self.scale;
-                if cx < SIDEBAR_W {
+                if self.cursor_x < SIDEBAR_W {
                     self.nav_scroll -= delta / 120.0 * WHEEL_STEP;
                 } else {
                     self.scroll -= delta / 120.0 * WHEEL_STEP;
@@ -759,7 +756,7 @@ impl SettingsWin {
                         for (idx, &(val, lbl)) in opts.iter().enumerate() {
                             let cw = chip_widths[idx];
                             let cr = Rect { x: cx, y: cy, w: cw, h: 28.0 };
-                            let on = val == cur;
+                            let on = val == cur.as_str();
                             fill_rr(ctx, brush, cr, 7.0, if on { rgba(0x2B, 0xE4, 0xEA, 0xDD) } else { rgba(0xFF, 0xFF, 0xFF, 0x18) });
                             draw_txt(ctx, dw, &self.text, brush, lbl, cr, 11.5, 600, FontFam::Text, 1, if on { rgba(0x0B, 0x12, 0x16, 0xFF) } else { rgba(0xEC, 0xEF, 0xF5, 0xFF) });
                             hits.push((cr, HitAction::Choice(*key, val)));
@@ -778,7 +775,7 @@ impl SettingsWin {
                                 cy += 34.0;
                             }
                             let cr = Rect { x: cx, y: cy, w: cw, h: 28.0 };
-                            let on = val == cur;
+                            let on = val == cur.as_str();
                             fill_rr(ctx, brush, cr, 7.0, if on { rgba(0x2B, 0xE4, 0xEA, 0xDD) } else { rgba(0xFF, 0xFF, 0xFF, 0x18) });
                             draw_txt(ctx, dw, &self.text, brush, lbl, cr, 11.5, 600, FontFam::Text, 1, if on { rgba(0x0B, 0x12, 0x16, 0xFF) } else { rgba(0xEC, 0xEF, 0xF5, 0xFF) });
                             hits.push((cr, HitAction::Choice(*key, val)));
@@ -789,7 +786,7 @@ impl SettingsWin {
                 Control::DynPreviewAndThemes => {
                     let prev = Rect { x: r.x, y: r.y, w: r.w, h: 122.0 };
                     fill_rr(ctx, brush, prev, 12.0, rgba(0xFF, 0xFF, 0xFF, 0x0C));
-                    let sw = DYN_THEMES.iter().find(|t| t.id == self.cfg.dynamic.theme).unwrap_or(&DYN_THEMES[0]);
+                    let sw = DYN_THEMES.iter().find(|t| t.id == self.cfg.dynamic.theme.as_str()).unwrap_or(&DYN_THEMES[0]);
                     let alpha = if self.cfg.dynamic.theme == "congos_glass" {
                         if self.cfg.dynamic.solid_when_closed { 0xFF } else { self.cfg.dynamic.glass_alpha.max(0x45) }
                     } else {
@@ -850,7 +847,7 @@ impl SettingsWin {
                         };
                         fill_rr(ctx, brush, cell, 8.0, rgba(0xFF, 0xFF, 0xFF, 0x0A));
                         draw_txt(ctx, dw, &self.text, brush, label, Rect { x: cell.x + 12.0, y: cell.y, w: cell.w - 64.0, h: cell.h }, 12.5, 500, FontFam::Text, 0, rgba(0xEE, 0xF2, 0xF8, 0xFF));
-                        let on = self.cfg.dynamic.panels.iter().any(|p| p == key);
+                        let on = self.cfg.dynamic.panels.iter().any(|p| p.as_str() == key);
                         let pill = Rect { x: cell.x + cell.w - 48.0, y: cell.y + 6.0, w: 38.0, h: 22.0 };
                         fill_rr(ctx, brush, pill, 11.0, if on { rgba(0x2B, 0xE4, 0xEA, 0xFF) } else { rgba(0xFF, 0xFF, 0xFF, 0x24) });
                         let kx = if on { pill.x + 19.0 } else { pill.x + 3.0 };
