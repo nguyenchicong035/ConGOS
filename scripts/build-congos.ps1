@@ -18,6 +18,12 @@ New-Item -ItemType Directory -Force $Work | Out-Null
 if (Test-Path $Dist) { Remove-Item -Recurse -Force $Dist }
 New-Item -ItemType Directory -Force $Dist | Out-Null
 
+function Patch-Required([string]$File, [string]$Before, [string]$After) {
+    $src = [IO.File]::ReadAllText($File)
+    if (!$src.Contains($Before)) { throw "Update integration mismatch: $File $Before" }
+    [IO.File]::WriteAllText($File, $src.Replace($Before, $After), [Text.UTF8Encoding]::new($false))
+}
+
 function Sync-Repo($Name, $Url) {
     $pins = @{
         PixelPerch = '4fd1a14aefda37c1446587bfc567d6acb99cf0ec'
@@ -57,6 +63,11 @@ Set-Content -NoNewline -Encoding UTF8 $ppCargo $ppCargoText
 $ppUpd = Join-Path $pp "src\update\mod.rs"
 $ppUpdText = (Get-Content -Raw -Encoding UTF8 $ppUpd) -replace 'https://github\.com/Rover1218/PixelPerch', $RepoUrl
 Set-Content -NoNewline -Encoding UTF8 $ppUpd $ppUpdText
+# ConGOS owns downloads. Never parse its package as a PixelPerch installer.
+Patch-Required $ppUpd 'pub fn sync(by_itself: bool, tx: &EventSender) {' 'pub fn sync(by_itself: bool, tx: &EventSender) { return;'
+foreach ($fn in 'check_now','ask_install') {
+    Patch-Required $ppUpd "pub fn $fn() {" ('pub fn ' + $fn + '() { return crate::controls::system::open("https://github.com/nguyenchicong035/ConGOS/releases/latest");')
+}
 
 $ppRc = Join-Path $pp "res\app.rc"
 $ppRcText = @"
@@ -107,6 +118,14 @@ Pop-Location
 if (-not $SkipRustyfiles) {
     Write-Host "==> [3/5] Syncing, Rebranding & Building ConGOS Explorer..."
     $rf = Sync-Repo "rustyfiles" "https://github.com/nguyenchicong035/rustyfiles.git"
+    $installer = Join-Path $rf "crates\rf-app\src\installer.rs"
+    $app = Join-Path $rf "crates\rf-app\src\lib.rs"
+    Patch-Required $installer 'https://github.com/gelenmedya/rustyfiles' $RepoUrl
+    Patch-Required $installer 'fn manager() -> Option<UpdateManager> {' 'fn manager() -> Option<UpdateManager> { return None;'
+    Patch-Required $installer 'pub fn check(download: bool) {' 'pub fn check(download: bool) { let _ = std::process::Command::new("explorer.exe").arg("https://github.com/nguyenchicong035/ConGOS/releases/latest").spawn(); return;'
+    Patch-Required $app 'installer::startup();' '/* ConGOS handles installation */'
+    Patch-Required $app 'installer::spawn_checks(cx, |cx| cx.refresh_windows());' '/* ConGOS checks the suite */'
+    Patch-Required $app 'addons_page::start_checks(cx);' '/* no external background add-on updates */'
     $rfRc = Join-Path $rf "crates\rf-app\rustyfiles.rc"
     $rfRcText = Get-Content -Raw -Encoding UTF8 $rfRc
     $rfRcText = $rfRcText -replace 'VALUE "CompanyName", "Gelen Medya"', "VALUE `"CompanyName`", `"$CompanyName`""
@@ -126,6 +145,7 @@ if (-not $SkipWacos) {
     Write-Host "==> [4/5] Syncing, Rebranding & Building ConGOS Shell..."
     $wacos = Sync-Repo "WacOS" "https://github.com/nguyenchicong035/WacOS.git"
 
+    Patch-Required (Join-Path $wacos "src\shell\main.cpp") 'atualizacao::Start(g_msg);' '/* ConGOS manages updates */'
     $nomes = Join-Path $wacos "src\comum\nomes.h"
     $nText = Get-Content -Raw -Encoding UTF8 $nomes
     $nText = $nText -replace 'L"WacOSFinder\.exe"', 'L"rustyfiles.exe"'
