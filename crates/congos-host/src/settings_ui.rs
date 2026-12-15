@@ -756,10 +756,10 @@ impl SettingsWin {
                         draw_label_desc(ctx, dw, &self.text, brush, r, row.title, row.desc, sum + 26.0);
                         let mut cx = r.x + r.w - 14.0 - sum;
                         let cy = r.y + (r.h - 28.0) / 2.0;
-                        for (idx, (val, lbl)) in opts.iter().enumerate() {
+                        for (idx, &(val, lbl)) in opts.iter().enumerate() {
                             let cw = chip_widths[idx];
                             let cr = Rect { x: cx, y: cy, w: cw, h: 28.0 };
-                            let on = *val == cur;
+                            let on = val == cur;
                             fill_rr(ctx, brush, cr, 7.0, if on { rgba(0x2B, 0xE4, 0xEA, 0xDD) } else { rgba(0xFF, 0xFF, 0xFF, 0x18) });
                             draw_txt(ctx, dw, &self.text, brush, lbl, cr, 11.5, 600, FontFam::Text, 1, if on { rgba(0x0B, 0x12, 0x16, 0xFF) } else { rgba(0xEC, 0xEF, 0xF5, 0xFF) });
                             hits.push((cr, HitAction::Choice(*key, val)));
@@ -771,14 +771,14 @@ impl SettingsWin {
                         let max_x = r.x + r.w - 14.0;
                         let mut cx = start_x;
                         let mut cy = r.y + if row.desc.is_empty() { 40.0 } else { 56.0 };
-                        for (idx, (val, lbl)) in opts.iter().enumerate() {
+                        for (idx, &(val, lbl)) in opts.iter().enumerate() {
                             let cw = chip_widths[idx];
                             if cx + cw > max_x && cx > start_x {
                                 cx = start_x;
                                 cy += 34.0;
                             }
                             let cr = Rect { x: cx, y: cy, w: cw, h: 28.0 };
-                            let on = *val == cur;
+                            let on = val == cur;
                             fill_rr(ctx, brush, cr, 7.0, if on { rgba(0x2B, 0xE4, 0xEA, 0xDD) } else { rgba(0xFF, 0xFF, 0xFF, 0x18) });
                             draw_txt(ctx, dw, &self.text, brush, lbl, cr, 11.5, 600, FontFam::Text, 1, if on { rgba(0x0B, 0x12, 0x16, 0xFF) } else { rgba(0xEC, 0xEF, 0xF5, 0xFF) });
                             hits.push((cr, HitAction::Choice(*key, val)));
@@ -839,7 +839,7 @@ impl SettingsWin {
                     fill_rr(ctx, brush, r, 10.0, rgba(0xFF, 0xFF, 0xFF, 0x0E));
                     draw_txt(ctx, dw, &self.text, brush, row.title, Rect { x: r.x + 14.0, y: r.y + 10.0, w: r.w - 28.0, h: 20.0 }, 13.5, 600, FontFam::Text, 0, rgba(0xFF, 0xFF, 0xFF, 0xFF));
                     let col_w = (r.w - 38.0) / 2.0;
-                    for (i, (key, label)) in ALL_PANELS.iter().enumerate() {
+                    for (i, &(key, label)) in ALL_PANELS.iter().enumerate() {
                         let col = i % 2;
                         let row_i = i / 2;
                         let cell = Rect {
