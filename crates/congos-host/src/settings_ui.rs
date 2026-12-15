@@ -1,4 +1,6 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::path::PathBuf;
 
 use windows::Foundation::Numerics::{Matrix3x2, Vector2};
 use windows::Foundation::Size;
@@ -10,19 +12,15 @@ use windows::UI::Composition::{
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Direct2D::Common::{D2D1_COLOR_F, D2D_RECT_F};
 use windows::Win32::Graphics::Direct2D::{
-    D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_ROUNDED_RECT, D2D1CreateFactory,
-    ID2D1Device, ID2D1DeviceContext, ID2D1Factory1, ID2D1SolidColorBrush,
-};
-use windows::Win32::Graphics::Direct3D::{
-    D3D_DRIVER_TYPE_UNKNOWN, D3D_FEATURE_LEVEL_10_0, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_11_1,
-};
-use windows::Win32::Graphics::Direct3D11::{
-    D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION, D3D11CreateDevice, ID3D11Device,
+    D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_FACTORY_TYPE_SINGLE_THREADED,
+    D2D1_ROUNDED_RECT, D2D1CreateFactory, ID2D1Device, ID2D1DeviceContext, ID2D1Factory1, ID2D1SolidColorBrush,
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT,
     DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_CENTER,
-    DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_WORD_WRAPPING_NO_WRAP, DWriteCreateFactory, IDWriteFactory,
+    DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TRIMMING,
+    DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_WORD_WRAPPING_NO_WRAP, DWriteCreateFactory, IDWriteFactory,
+    IDWriteTextFormat, DWRITE_TEXT_METRICS,
 };
 use windows::Win32::Graphics::Dwm::{
     DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE,
@@ -32,36 +30,48 @@ use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory2, DXGI_CREATE_FACTORY_FLAGS, DXGI_GPU_PREFERENCE_MINIMUM_POWER, IDXGIAdapter1,
     IDXGIDevice, IDXGIFactory6,
 };
+use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::WinRT::Composition::{
     ICompositionDrawingSurfaceInterop, ICompositorDesktopInterop, ICompositorInterop,
 };
 use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
+use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA,
     GetClientRect, GetWindowLongPtrW, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, IsIconic, LoadCursorW,
     MINMAXINFO, PostMessageW, RegisterClassExW, SW_RESTORE, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-    WM_ACTIVATE, WM_APP, WM_CLOSE, WM_DPICHANGED, WM_GETMINMAXINFO, WM_LBUTTONDOWN, WM_NCDESTROY,
-    WM_SIZE, WNDCLASSEXW, WS_EX_NOREDIRECTIONBITMAP, WS_OVERLAPPEDWINDOW,
+    SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, WM_ACTIVATE,
+    WM_APP, WM_CLOSE, WM_DPICHANGED, WM_GETMINMAXINFO, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
+    WM_MOUSEWHEEL, WM_NCDESTROY, WM_SIZE, WNDCLASSEXW, WS_EX_NOREDIRECTIONBITMAP, WS_OVERLAPPEDWINDOW,
 };
 use windows::core::{BOOL, HSTRING, Interface, PCWSTR, Result, w};
 
-use crate::config::{self, ConGOSConfig, DynamicShape, FollowMode, ShellMode, WacosTheme};
+use crate::config::{self, ALL_PANELS, ConGOSConfig};
+use crate::settings_pages::{
+    self, ActionId, ChoiceKey, Control, DYN_THEMES, NAV, PageId, Row, SliderKey, ToggleKey,
+};
 use crate::updater::{REPO_URL, UpdateState};
 
 pub const WM_APP_SYNC: u32 = WM_APP + 30;
 pub const WM_APP_CHECK_UPDATE: u32 = WM_APP + 31;
 pub const WM_APP_INSTALL_UPDATE: u32 = WM_APP + 32;
 pub const WM_APP_OPEN_EXPLORER: u32 = WM_APP + 33;
+pub const WM_APP_RESTART_MODULES: u32 = WM_APP + 34;
 
 const CLASS: PCWSTR = w!("ConGOSSettings");
-const START_W: f32 = 880.0;
-const START_H: f32 = 600.0;
-const MIN_W: f32 = 720.0;
-const MIN_H: f32 = 480.0;
-const SIDEBAR_W: f32 = 220.0;
+const START_W: f32 = 1040.0;
+const START_H: f32 = 690.0;
+const MIN_W: f32 = 780.0;
+const MIN_H: f32 = 520.0;
+const SIDEBAR_W: f32 = 248.0;
+const SIDEBAR_TOP: f32 = 78.0;
+const CONTENT_TOP: f32 = 78.0;
+const PAD: f32 = 26.0;
+const ROW_GAP: f32 = 8.0;
+const WHEEL_STEP: f32 = 56.0;
 
 thread_local! {
     static OPEN: Cell<isize> = const { Cell::new(0) };
@@ -72,12 +82,18 @@ pub struct RenderDev {
     pub dwrite: IDWriteFactory,
     pub compositor: Compositor,
     pub graphics: CompositionGraphicsDevice,
-    pub _d3d: ID3D11Device,
+    pub _d3d: windows::Win32::Graphics::Direct3D11::ID3D11Device,
     pub _d2d: ID2D1Device,
 }
 
 impl RenderDev {
     pub fn new() -> Result<Self> {
+        use windows::Win32::Graphics::Direct3D::{
+            D3D_DRIVER_TYPE_UNKNOWN, D3D_FEATURE_LEVEL_10_0, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_11_1,
+        };
+        use windows::Win32::Graphics::Direct3D11::{
+            D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION, D3D11CreateDevice, ID3D11Device,
+        };
         unsafe {
             let factory: IDXGIFactory6 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0))?;
             let adapter: IDXGIAdapter1 = factory.EnumAdapterByGpuPreference(0, DXGI_GPU_PREFERENCE_MINIMUM_POWER)?;
@@ -129,26 +145,98 @@ impl Rect {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum FontFam {
+    Text,
+    Mono,
+    Icon,
+}
+
+#[derive(Default)]
+struct TextCache {
+    formats: RefCell<HashMap<(u32, u16, FontFam, u8), IDWriteTextFormat>>,
+}
+
+impl TextCache {
+    fn get(&self, dw: &IDWriteFactory, size: f32, weight: u16, fam: FontFam, align: u8) -> Option<IDWriteTextFormat> {
+        let key = ((size * 10.0) as u32, weight, fam, align);
+        if let Some(f) = self.formats.borrow().get(&key) {
+            return Some(f.clone());
+        }
+        let family = match fam {
+            FontFam::Text => w!("Segoe UI Variable Text"),
+            FontFam::Mono => w!("Consolas"),
+            FontFam::Icon => w!("Segoe Fluent Icons"),
+        };
+        unsafe {
+            let f = dw
+                .CreateTextFormat(
+                    family,
+                    None,
+                    DWRITE_FONT_WEIGHT(weight as i32),
+                    DWRITE_FONT_STYLE_NORMAL,
+                    DWRITE_FONT_STRETCH_NORMAL,
+                    size,
+                    w!("vi-vn"),
+                )
+                .ok()?;
+            let _ = f.SetTextAlignment(match align {
+                1 => DWRITE_TEXT_ALIGNMENT_CENTER,
+                2 => DWRITE_TEXT_ALIGNMENT_TRAILING,
+                _ => DWRITE_TEXT_ALIGNMENT_LEADING,
+            });
+            let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            if let Ok(sign) = dw.CreateEllipsisTrimmingSign(&f) {
+                let trim = DWRITE_TRIMMING {
+                    granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
+                    ..Default::default()
+                };
+                let _ = f.SetTrimming(&trim, &sign);
+            }
+            self.formats.borrow_mut().insert(key, f.clone());
+            Some(f)
+        }
+    }
+
+    fn text_width(&self, dw: &IDWriteFactory, s: &str, size: f32, weight: u16) -> f32 {
+        if s.is_empty() {
+            return 0.0;
+        }
+        let Some(f) = self.get(dw, size, weight, FontFam::Text, 0) else {
+            return s.chars().count() as f32 * size * 0.55;
+        };
+        let wide: Vec<u16> = s.encode_utf16().collect();
+        unsafe {
+            let Ok(layout) = dw.CreateTextLayout(&wide, &f, 1000.0, size * 2.0) else {
+                return s.chars().count() as f32 * size * 0.55;
+            };
+            let mut m = DWRITE_TEXT_METRICS::default();
+            match layout.GetMetrics(&mut m) {
+                Ok(()) => m.widthIncludingTrailingWhitespace,
+                Err(_) => s.chars().count() as f32 * size * 0.55,
+            }
+        }
+    }
+}
+
 #[derive(Clone)]
 enum HitAction {
-    Tab(usize),
-    SetShellMode(ShellMode),
-    ToggleAutostart,
-    ToggleAutoUpdate,
-    ToggleDynamicEnabled,
-    SetFollow(FollowMode),
-    SetDynamicShape(DynamicShape),
-    SetGlassAlpha(u8),
-    ToggleWinrustDock,
-    ToggleFullscreenHide,
-    SetWacosTheme(WacosTheme),
-    ToggleTitlebars,
-    ToggleAnimate,
-    ToggleMenubarBottom,
-    ToggleUseRustyfiles,
-    OpenExplorer,
-    CheckUpdate,
-    InstallUpdate,
+    Nav(usize),
+    Toggle(ToggleKey),
+    Choice(ChoiceKey, &'static str),
+    Slider { key: SliderKey, min: f32, max: f32, step: f32, track: Rect },
+    SetDynTheme(&'static str),
+    TogglePanel(&'static str),
+    Action(ActionId),
+}
+
+struct DragSlider {
+    key: SliderKey,
+    min: f32,
+    max: f32,
+    step: f32,
+    track: Rect,
 }
 
 struct SettingsWin {
@@ -158,7 +246,11 @@ struct SettingsWin {
     _target: DesktopWindowTarget,
     content: SpriteVisual,
     surface: CompositionDrawingSurface,
-    tab: usize,
+    text: TextCache,
+    nav_idx: usize,
+    nav_scroll: f32,
+    scroll: f32,
+    drag: Option<DragSlider>,
     cfg: ConGOSConfig,
     update: UpdateState,
     hits: Vec<(Rect, HitAction)>,
@@ -212,7 +304,7 @@ fn create(dev: &RenderDev, host_hwnd: HWND, cfg: ConGOSConfig, update: UpdateSta
         let hwnd = CreateWindowExW(
             WS_EX_NOREDIRECTIONBITMAP,
             CLASS,
-            w!("ConGOS - Cài đặt thống nhất"),
+            w!("ConGOS - Trung tâm Cài đặt Thống nhất"),
             WS_OVERLAPPEDWINDOW,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
@@ -244,7 +336,11 @@ fn create(dev: &RenderDev, host_hwnd: HWND, cfg: ConGOSConfig, update: UpdateSta
             _target: target,
             content,
             surface,
-            tab: 0,
+            text: TextCache::default(),
+            nav_idx: 0,
+            nav_scroll: 0.0,
+            scroll: 0.0,
+            drag: None,
             cfg,
             update,
             hits: Vec::new(),
@@ -309,6 +405,12 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
 }
 
 impl SettingsWin {
+    fn dip(&self, lparam: LPARAM) -> (f32, f32) {
+        let x = (lparam.0 & 0xFFFF) as i16 as f32 / self.scale;
+        let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as f32 / self.scale;
+        (x, y)
+    }
+
     fn handle(&mut self, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
         match msg {
             WM_SIZE => self.layout(),
@@ -321,14 +423,37 @@ impl SettingsWin {
                 self.layout();
             }
             WM_ACTIVATE => {
-                self.cfg = config::load();
-                self.redraw();
+                if self.drag.is_none() {
+                    self.cfg = config::load();
+                    self.redraw();
+                }
                 return None;
             }
             WM_LBUTTONDOWN => {
-                let x = (lparam.0 & 0xFFFF) as i16 as f32 / self.scale;
-                let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as f32 / self.scale;
-                self.on_click(x, y);
+                let (x, y) = self.dip(lparam);
+                self.on_down(x, y);
+            }
+            WM_MOUSEMOVE if self.drag.is_some() => {
+                let (x, _) = self.dip(lparam);
+                self.on_drag(x);
+            }
+            WM_LBUTTONUP if self.drag.is_some() => self.on_drag_end(),
+            WM_MOUSEWHEEL => {
+                let delta = ((wparam.0 >> 16) & 0xFFFF) as i16 as f32;
+                let mut pt = POINT {
+                    x: (lparam.0 & 0xFFFF) as i16 as i32,
+                    y: ((lparam.0 >> 16) & 0xFFFF) as i16 as i32,
+                };
+                unsafe {
+                    let _ = ScreenToClient(self.hwnd, &mut pt);
+                }
+                let cx = pt.x as f32 / self.scale;
+                if cx < SIDEBAR_W {
+                    self.nav_scroll -= delta / 120.0 * WHEEL_STEP;
+                } else {
+                    self.scroll -= delta / 120.0 * WHEEL_STEP;
+                }
+                self.redraw();
             }
             WM_CLOSE => unsafe {
                 let _ = DestroyWindow(self.hwnd);
@@ -357,96 +482,154 @@ impl SettingsWin {
         self.redraw();
     }
 
-    fn on_click(&mut self, x: f32, y: f32) {
+    fn save_and_sync(&self) {
+        let _ = config::save(&self.cfg);
+        unsafe {
+            let _ = PostMessageW(Some(self.host_hwnd), WM_APP_SYNC, WPARAM(0), LPARAM(0));
+        }
+    }
+
+    fn on_down(&mut self, x: f32, y: f32) {
         let Some((_, action)) = self.hits.iter().rev().find(|(r, _)| r.has(x, y)).cloned() else {
             return;
         };
-        let mut save_and_sync = false;
+        let mut changed = false;
         match action {
-            HitAction::Tab(t) => self.tab = t,
-            HitAction::SetShellMode(m) => {
-                self.cfg.general.shell_mode = m;
-                save_and_sync = true;
+            HitAction::Nav(i) => {
+                self.nav_idx = i.min(NAV.len().saturating_sub(1));
+                self.scroll = 0.0;
             }
-            HitAction::ToggleAutostart => {
-                self.cfg.general.start_with_windows = !self.cfg.general.start_with_windows;
-                save_and_sync = true;
+            HitAction::Toggle(k) => {
+                settings_pages::toggle_key(&mut self.cfg, k);
+                changed = true;
             }
-            HitAction::ToggleAutoUpdate => {
-                self.cfg.general.auto_update = !self.cfg.general.auto_update;
-                save_and_sync = true;
+            HitAction::Choice(k, v) => {
+                settings_pages::set_choice(&mut self.cfg, k, v);
+                changed = true;
             }
-            HitAction::ToggleDynamicEnabled => {
-                self.cfg.dynamic.enabled = !self.cfg.dynamic.enabled;
-                save_and_sync = true;
+            HitAction::Slider { key, min, max, step, track } => {
+                unsafe {
+                    let _ = SetCapture(self.hwnd);
+                }
+                self.drag = Some(DragSlider { key, min, max, step, track });
+                self.on_drag(x);
+                return;
             }
-            HitAction::SetFollow(f) => {
-                self.cfg.dynamic.follow = f;
-                save_and_sync = true;
+            HitAction::SetDynTheme(name) => {
+                self.cfg.dynamic.theme = name.to_string();
+                changed = true;
             }
-            HitAction::SetDynamicShape(s) => {
-                self.cfg.dynamic.shape = s;
-                save_and_sync = true;
+            HitAction::TogglePanel(name) => {
+                settings_pages::toggle_panel(&mut self.cfg, name);
+                changed = true;
             }
-            HitAction::SetGlassAlpha(a) => {
-                self.cfg.dynamic.glass_alpha = a;
-                save_and_sync = true;
-            }
-            HitAction::ToggleWinrustDock => {
-                self.cfg.dynamic.winrust_dock = !self.cfg.dynamic.winrust_dock;
-                save_and_sync = true;
-            }
-            HitAction::ToggleFullscreenHide => {
-                self.cfg.dynamic.hide_in_fullscreen = !self.cfg.dynamic.hide_in_fullscreen;
-                save_and_sync = true;
-            }
-            HitAction::SetWacosTheme(t) => {
-                self.cfg.wacos.theme = t;
-                save_and_sync = true;
-            }
-            HitAction::ToggleTitlebars => {
-                self.cfg.wacos.titlebars = !self.cfg.wacos.titlebars;
-                save_and_sync = true;
-            }
-            HitAction::ToggleAnimate => {
-                self.cfg.wacos.animate_windows = !self.cfg.wacos.animate_windows;
-                save_and_sync = true;
-            }
-            HitAction::ToggleMenubarBottom => {
-                self.cfg.wacos.menubar_bottom = !self.cfg.wacos.menubar_bottom;
-                save_and_sync = true;
-            }
-            HitAction::ToggleUseRustyfiles => {
-                self.cfg.explorer.use_rustyfiles = !self.cfg.explorer.use_rustyfiles;
-                save_and_sync = true;
-            }
-            HitAction::OpenExplorer => unsafe {
-                let _ = PostMessageW(Some(self.host_hwnd), WM_APP_OPEN_EXPLORER, WPARAM(0), LPARAM(0));
-            },
-            HitAction::CheckUpdate => unsafe {
-                let _ = PostMessageW(Some(self.host_hwnd), WM_APP_CHECK_UPDATE, WPARAM(0), LPARAM(0));
-            },
-            HitAction::InstallUpdate => unsafe {
-                let _ = PostMessageW(Some(self.host_hwnd), WM_APP_INSTALL_UPDATE, WPARAM(0), LPARAM(0));
+            HitAction::Action(act) => match act {
+                ActionId::CheckOrInstallUpdate => unsafe {
+                    let msg = if matches!(self.update, UpdateState::Ready { .. }) {
+                        WM_APP_INSTALL_UPDATE
+                    } else {
+                        WM_APP_CHECK_UPDATE
+                    };
+                    let _ = PostMessageW(Some(self.host_hwnd), msg, WPARAM(0), LPARAM(0));
+                },
+                ActionId::OpenExplorer => unsafe {
+                    let _ = PostMessageW(Some(self.host_hwnd), WM_APP_OPEN_EXPLORER, WPARAM(0), LPARAM(0));
+                },
+                ActionId::RestartModules => unsafe {
+                    let _ = PostMessageW(Some(self.host_hwnd), WM_APP_RESTART_MODULES, WPARAM(0), LPARAM(0));
+                },
+                ActionId::OpenConGOSDir => shell_open(&config::data_dir().to_string_lossy()),
+                ActionId::OpenPixelPerchDir => {
+                    if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("data"))) {
+                        let _ = std::fs::create_dir_all(&dir);
+                        shell_open(&dir.to_string_lossy());
+                    }
+                }
+                ActionId::OpenWacosDir => open_opt_dir(config::wacos_dir()),
+                ActionId::OpenRustyfilesDir => open_opt_dir(config::rustyfiles_dir()),
+                ActionId::ResetDefaults => {
+                    self.cfg = ConGOSConfig::default();
+                    self.scroll = 0.0;
+                    changed = true;
+                }
             },
         }
-        if save_and_sync {
-            let _ = config::save(&self.cfg);
-            unsafe {
-                let _ = PostMessageW(Some(self.host_hwnd), WM_APP_SYNC, WPARAM(0), LPARAM(0));
-            }
+        if changed {
+            self.save_and_sync();
         }
         self.redraw();
+    }
+
+    fn on_drag(&mut self, x: f32) {
+        let Some(ref d) = self.drag else { return };
+        let frac = ((x - d.track.x) / d.track.w.max(1.0)).clamp(0.0, 1.0);
+        let v = (((frac * (d.max - d.min)) / d.step).round() * d.step + d.min).clamp(d.min, d.max);
+        settings_pages::set_slider(&mut self.cfg, d.key, v);
+        self.redraw();
+    }
+
+    fn on_drag_end(&mut self) {
+        unsafe {
+            let _ = ReleaseCapture();
+        }
+        if self.drag.take().is_some() {
+            self.save_and_sync();
+            self.redraw();
+        }
+    }
+
+    fn row_height(&self, row: &Row, cw: f32) -> f32 {
+        match &row.control {
+            Control::Section(_) => 34.0,
+            Control::Toggle(_) => if row.desc.is_empty() { 54.0 } else { 64.0 },
+            Control::Slider { .. } => if row.desc.is_empty() { 58.0 } else { 66.0 },
+            Control::Choice(_, opts) => {
+                let chip_widths: Vec<f32> = opts
+                    .iter()
+                    .map(|(_, l)| (self.text.text_width(&self.dev.dwrite, l, 11.5, 600) + 22.0).max(56.0))
+                    .collect();
+                let sum: f32 = chip_widths.iter().sum::<f32>() + (opts.len().saturating_sub(1) as f32) * 6.0;
+                if opts.len() <= 3 && sum <= cw * 0.50 {
+                    64.0
+                } else {
+                    let wrap_rows = count_wrap_rows(&chip_widths, cw - 28.0, 6.0);
+                    let header_h = if row.desc.is_empty() { 42.0 } else { 58.0 };
+                    header_h + wrap_rows as f32 * 34.0 + 8.0
+                }
+            }
+            Control::DynPreviewAndThemes => {
+                let in_row = ((cw - 28.0 + 10.0) / 118.0).floor().max(1.0) as usize;
+                let theme_rows = DYN_THEMES.len().div_ceil(in_row);
+                132.0 + 48.0 + theme_rows as f32 * 70.0
+            }
+            Control::DynPanels => {
+                let panel_rows = ALL_PANELS.len().div_ceil(2);
+                46.0 + panel_rows as f32 * 40.0 + 10.0
+            }
+            Control::UpdateCard => 72.0,
+            Control::Action { .. } => 64.0,
+        }
     }
 
     fn redraw(&mut self) {
         let mut hits = Vec::new();
         let (w, h) = self.size;
-        let tab = self.tab;
-        let cfg = &self.cfg;
-        let update = &self.update;
+        let nav_idx = self.nav_idx.min(NAV.len().saturating_sub(1));
+        let page = &NAV[nav_idx];
+        let rows = settings_pages::build_rows(page.id);
+        let cw = (w - SIDEBAR_W - PAD * 2.0).max(320.0);
+
+        let nav_total = NAV.iter().map(|n| if n.group.is_some() { 26.0 + 38.0 } else { 38.0 }).sum::<f32>() + 18.0;
+        let max_nav_scroll = (nav_total - (h - SIDEBAR_TOP)).max(0.0);
+        self.nav_scroll = self.nav_scroll.clamp(0.0, max_nav_scroll);
+
+        let total_h: f32 = rows.iter().map(|r| self.row_height(r, cw) + ROW_GAP).sum::<f32>() + 24.0;
+        let view_h = (h - CONTENT_TOP).max(1.0);
+        let max_scroll = (total_h - view_h).max(0.0);
+        self.scroll = self.scroll.clamp(0.0, max_scroll);
+
         let scale = self.scale;
-        let dwrite = &self.dev.dwrite;
+        let dw = &self.dev.dwrite;
 
         unsafe {
             let Ok(interop) = self.surface.cast::<ICompositionDrawingSurfaceInterop>() else { return };
@@ -454,231 +637,350 @@ impl SettingsWin {
             let Ok(ctx) = interop.BeginDraw::<ID2D1DeviceContext>(None, &mut off) else { return };
             ctx.SetDpi(96.0, 96.0);
             ctx.SetTransform(&Matrix3x2 { m11: scale, m12: 0.0, m21: 0.0, m22: scale, m31: off.x as f32, m32: off.y as f32 });
-            ctx.Clear(Some(&D2D1_COLOR_F { r: 0.06, g: 0.06, b: 0.08, a: 0.72 }));
+            ctx.Clear(Some(&D2D1_COLOR_F { r: 0.06, g: 0.06, b: 0.085, a: 0.78 }));
             let Ok(brush) = ctx.CreateSolidColorBrush(&rgba(0xFF, 0xFF, 0xFF, 0xFF), None) else {
                 let _ = interop.EndDraw();
                 return;
             };
 
-            fill_rr(&ctx, &brush, Rect { x: 0.0, y: 0.0, w: SIDEBAR_W, h }, 0.0, rgba(0x12, 0x12, 0x16, 0x99));
-            draw_text(&ctx, dwrite, &brush, "ConGOS", Rect { x: 20.0, y: 18.0, w: 180.0, h: 28.0 }, 20.0, 700, false, rgba(0xFF, 0xFF, 0xFF, 0xFF));
-            draw_text(&ctx, dwrite, &brush, concat!("v", env!("CARGO_PKG_VERSION"), " • CongDev"), Rect { x: 20.0, y: 46.0, w: 180.0, h: 18.0 }, 11.5, 400, false, rgba(0xA0, 0xA4, 0xB0, 0xFF));
+            // Sidebar background & pinned header
+            fill_rr(&ctx, &brush, Rect { x: 0.0, y: 0.0, w: SIDEBAR_W, h }, 0.0, rgba(0x10, 0x11, 0x16, 0xA8));
+            fill_rr(&ctx, &brush, Rect { x: SIDEBAR_W - 1.0, y: 0.0, w: 1.0, h }, 0.0, rgba(0xFF, 0xFF, 0xFF, 0x14));
+            // Tiny island emblem
+            fill_rr(&ctx, &brush, Rect { x: 20.0, y: 27.0, w: 34.0, h: 14.0 }, 7.0, rgba(0x04, 0x04, 0x06, 0xFF));
+            fill_rr(&ctx, &brush, Rect { x: 43.0, y: 31.0, w: 6.0, h: 6.0 }, 3.0, rgba(0x2B, 0xE4, 0xEA, 0xFF));
+            draw_txt(&ctx, dw, &self.text, &brush, "ConGOS", Rect { x: 64.0, y: 18.0, w: 165.0, h: 24.0 }, 18.0, 700, FontFam::Text, 0, rgba(0xFF, 0xFF, 0xFF, 0xFF));
+            draw_txt(&ctx, dw, &self.text, &brush, concat!("v", env!("CARGO_PKG_VERSION"), " • CongDev"), Rect { x: 64.0, y: 42.0, w: 165.0, h: 16.0 }, 11.0, 400, FontFam::Text, 0, rgba(0x98, 0xA0, 0xB0, 0xFF));
 
-            let tabs = ["Tổng quan", "Dynamic Island", "Giao diện macOS", "File Explorer"];
-            for (i, title) in tabs.iter().enumerate() {
-                let r = Rect { x: 12.0, y: 84.0 + i as f32 * 42.0, w: SIDEBAR_W - 24.0, h: 36.0 };
-                if i == tab {
-                    fill_rr(&ctx, &brush, r, 8.0, rgba(0x2B, 0xE4, 0xEA, 0x33));
+            // Scrollable sidebar list
+            let nav_clip = Rect { x: 0.0, y: SIDEBAR_TOP, w: SIDEBAR_W - 1.0, h: h - SIDEBAR_TOP };
+            ctx.PushAxisAlignedClip(&d2d_rect(nav_clip), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+            let mut ny = SIDEBAR_TOP - self.nav_scroll;
+            for (i, entry) in NAV.iter().enumerate() {
+                if let Some(grp) = entry.group {
+                    draw_txt(&ctx, dw, &self.text, &brush, grp, Rect { x: 20.0, y: ny + 4.0, w: SIDEBAR_W - 32.0, h: 18.0 }, 10.5, 700, FontFam::Text, 0, rgba(0x7E, 0x86, 0x98, 0xFF));
+                    ny += 26.0;
                 }
-                draw_text(&ctx, dwrite, &brush, title, Rect { x: r.x + 12.0, y: r.y, w: r.w - 24.0, h: r.h }, 13.5, if i == tab { 600 } else { 400 }, false, rgba(0xFF, 0xFF, 0xFF, 0xFF));
-                hits.push((r, HitAction::Tab(i)));
+                let item = Rect { x: 12.0, y: ny, w: SIDEBAR_W - 24.0, h: 34.0 };
+                let active = i == nav_idx;
+                if active {
+                    fill_rr(&ctx, &brush, item, 8.0, rgba(0x2B, 0xE4, 0xEA, 0x26));
+                    fill_rr(&ctx, &brush, Rect { x: item.x, y: item.y + 8.0, w: 3.0, h: 18.0 }, 1.5, rgba(0x2B, 0xE4, 0xEA, 0xFF));
+                }
+                let mut ibuf = [0u8; 4];
+                let istr = entry.icon.encode_utf8(&mut ibuf);
+                draw_txt(&ctx, dw, &self.text, &brush, istr, Rect { x: item.x + 8.0, y: item.y, w: 24.0, h: item.h }, 13.0, 400, FontFam::Icon, 1, if active { rgba(0x2B, 0xE4, 0xEA, 0xFF) } else { rgba(0xA4, 0xAC, 0xBC, 0xFF) });
+                draw_txt(&ctx, dw, &self.text, &brush, entry.title, Rect { x: item.x + 36.0, y: item.y, w: item.w - 42.0, h: item.h }, 13.0, if active { 600 } else { 400 }, FontFam::Text, 0, if active { rgba(0xFF, 0xFF, 0xFF, 0xFF) } else { rgba(0xD2, 0xD6, 0xE0, 0xFF) });
+                if item.y + item.h > nav_clip.y && item.y < nav_clip.y + nav_clip.h {
+                    hits.push((item, HitAction::Nav(i)));
+                }
+                ny += 38.0;
+            }
+            ctx.PopAxisAlignedClip();
+
+            // Sticky content header
+            let cx = SIDEBAR_W + PAD;
+            draw_txt(&ctx, dw, &self.text, &brush, page.title, Rect { x: cx, y: 16.0, w: cw, h: 28.0 }, 22.0, 700, FontFam::Text, 0, rgba(0xFF, 0xFF, 0xFF, 0xFF));
+            draw_txt(&ctx, dw, &self.text, &brush, page.subtitle, Rect { x: cx, y: 45.0, w: cw, h: 18.0 }, 12.0, 400, FontFam::Text, 0, rgba(0x9C, 0xA3, 0xB4, 0xFF));
+            fill_rr(&ctx, &brush, Rect { x: SIDEBAR_W, y: CONTENT_TOP - 1.0, w: w - SIDEBAR_W, h: 1.0 }, 0.0, rgba(0xFF, 0xFF, 0xFF, 0x12));
+
+            // Scrollable content area
+            let view = Rect { x: SIDEBAR_W, y: CONTENT_TOP, w: w - SIDEBAR_W, h: view_h };
+            ctx.PushAxisAlignedClip(&d2d_rect(view), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+            let mut y = CONTENT_TOP + 12.0 - self.scroll;
+            for row in &rows {
+                let rh = self.row_height(row, cw);
+                let r = Rect { x: cx, y, w: cw, h: rh };
+                if r.y + r.h > view.y - 20.0 && r.y < view.y + view.h + 20.0 {
+                    self.draw_row(&ctx, &brush, r, row, &mut hits);
+                }
+                y += rh + ROW_GAP;
+            }
+            ctx.PopAxisAlignedClip();
+
+            // Content scrollbar indicator
+            if max_scroll > 1.0 {
+                let track_h = view_h - 16.0;
+                let thumb_h = ((view_h / total_h) * track_h).clamp(28.0, track_h);
+                let thumb_y = CONTENT_TOP + 8.0 + (self.scroll / max_scroll) * (track_h - thumb_h);
+                fill_rr(&ctx, &brush, Rect { x: w - 8.0, y: thumb_y, w: 4.0, h: thumb_h }, 2.0, rgba(0xFF, 0xFF, 0xFF, 0x36));
             }
 
-            let cx = SIDEBAR_W + 24.0;
-            let cw = (w - cx - 24.0).max(320.0);
-            let mut y = 24.0;
-
-            match tab {
-                0 => {
-                    draw_text(&ctx, dwrite, &brush, "Tổng quan ConGOS", Rect { x: cx, y, w: cw, h: 30.0 }, 22.0, 700, false, rgba(0xFF, 0xFF, 0xFF, 0xFF));
-                    y += 44.0;
-                    draw_choice_row(&ctx, dwrite, &brush, &mut hits, cx, &mut y, cw, "Chế độ chạy & Tối ưu RAM", "WinRust Nhẹ (~35MB RAM) hoặc Giao diện Liquid Glass đầy đủ", &[
-                        ("WinRust Nhẹ", cfg.general.shell_mode == ShellMode::Winrust, HitAction::SetShellMode(ShellMode::Winrust)),
-                        ("macOS Shell", cfg.general.shell_mode == ShellMode::Wacos, HitAction::SetShellMode(ShellMode::Wacos)),
-                    ]);
-                    draw_toggle_row(&ctx, dwrite, &brush, &mut hits, cx, &mut y, cw, "Khởi động cùng Windows", "Tự mở ConGOS khi đăng nhập", cfg.general.start_with_windows, HitAction::ToggleAutostart);
-                    draw_toggle_row(&ctx, dwrite, &brush, &mut hits, cx, &mut y, cw, "Tự động kiểm tra cập nhật", REPO_URL, cfg.general.auto_update, HitAction::ToggleAutoUpdate);
-
-                    let status_text: String = match update {
-                        UpdateState::Idle => "Sẵn sàng kiểm tra từ github.com/nguyenchicong035/ConGOS".into(),
-                        UpdateState::Checking => "Đang kiểm tra bản phát hành mới...".into(),
-                        UpdateState::Latest => "Đang dùng phiên bản mới nhất".into(),
-                        UpdateState::Ready { version, .. } => format!("Đã tải xong bản {version} — sẵn sàng cài đặt"),
-                        UpdateState::Error(e) => e.clone(),
-                    };
-                    let card = Rect { x: cx, y, w: cw, h: 66.0 };
-                    fill_rr(&ctx, &brush, card, 10.0, rgba(0xFF, 0xFF, 0xFF, 0x10));
-                    draw_text(&ctx, dwrite, &brush, "Cập nhật ConGOS", Rect { x: cx + 14.0, y: y + 10.0, w: cw - 190.0, h: 20.0 }, 13.5, 600, false, rgba(0xFF, 0xFF, 0xFF, 0xFF));
-                    draw_text(&ctx, dwrite, &brush, &status_text, Rect { x: cx + 14.0, y: y + 32.0, w: cw - 190.0, h: 20.0 }, 11.5, 400, false, rgba(0xB0, 0xB5, 0xC0, 0xFF));
-                    let btn = Rect { x: cx + cw - 160.0, y: y + 17.0, w: 146.0, h: 32.0 };
-                    let (btn_lbl, act) = if matches!(update, UpdateState::Ready { .. }) {
-                        ("Cài đặt ngay", HitAction::InstallUpdate)
-                    } else {
-                        ("Kiểm tra ngay", HitAction::CheckUpdate)
-                    };
-                    fill_rr(&ctx, &brush, btn, 8.0, rgba(0x2B, 0xE4, 0xEA, 0xDD));
-                    draw_text(&ctx, dwrite, &brush, btn_lbl, btn, 12.5, 600, true, rgba(0x0B, 0x12, 0x16, 0xFF));
-                    hits.push((btn, act));
-
-                    y += 82.0;
-                    draw_text(&ctx, dwrite, &brush, "Tác giả: CongDev (nguyenchicong035) • Dịch vụ mạng xã hội Nguyễn Chí Công", Rect { x: cx, y, w: cw, h: 20.0 }, 11.5, 400, false, rgba(0x88, 0x8E, 0x9B, 0xFF));
-                }
-                1 => {
-                    draw_text(&ctx, dwrite, &brush, "Dynamic Island (ConGOS WinRust)", Rect { x: cx, y, w: cw, h: 30.0 }, 22.0, 700, false, rgba(0xFF, 0xFF, 0xFF, 0xFF));
-                    y += 44.0;
-                    draw_toggle_row(&ctx, dwrite, &brush, &mut hits, cx, &mut y, cw, "Bật Dynamic Island", "Hiển thị thanh dynamic siêu nhẹ ở mép trên", cfg.dynamic.enabled, HitAction::ToggleDynamicEnabled);
-                    draw_choice_row(&ctx, dwrite, &brush, &mut hits, cx, &mut y, cw, "Màn hình hiển thị", "Giữ cố định màn chính để không lag khi kéo chuột qua màn phụ", &[
-                        ("Màn chính", cfg.dynamic.follow == FollowMode::Primary, HitAction::SetFollow(FollowMode::Primary)),
-                        ("Theo chuột", cfg.dynamic.follow == FollowMode::Follow, HitAction::SetFollow(FollowMode::Follow)),
-                    ]);
-                    draw_choice_row(&ctx, dwrite, &brush, &mut hits, cx, &mut y, cw, "Hình dáng", "Gắn mép trên (Notch) hoặc nổi (Floating)", &[
-                        ("Gắn mép", cfg.dynamic.shape == DynamicShape::Hanging, HitAction::SetDynamicShape(DynamicShape::Hanging)),
-                        ("Nổi", cfg.dynamic.shape == DynamicShape::Floating, HitAction::SetDynamicShape(DynamicShape::Floating)),
-                    ]);
-                    draw_choice_row(&ctx, dwrite, &brush, &mut hits, cx, &mut y, cw, "Độ trong suốt nền kính", "Dùng ColorBrush trực tiếp — không bao giờ bị fallback đen", &[
-                        ("Trong 25%", cfg.dynamic.glass_alpha <= 0x45, HitAction::SetGlassAlpha(0x40)),
-                        ("Kính 50%", cfg.dynamic.glass_alpha > 0x45 && cfg.dynamic.glass_alpha <= 0x90, HitAction::SetGlassAlpha(0x80)),
-                        ("Đậm 75%", cfg.dynamic.glass_alpha > 0x90, HitAction::SetGlassAlpha(0xC0)),
-                    ]);
-                    draw_toggle_row(&ctx, dwrite, &brush, &mut hits, cx, &mut y, cw, "Thanh Dock WinRust (khi ở chế độ Nhẹ)", "Tự động tắt khi chuyển sang macOS Shell để tránh đè Dock", cfg.dynamic.winrust_dock, HitAction::ToggleWinrustDock);
-                    draw_toggle_row(&ctx, dwrite, &brush, &mut hits, cx, &mut y, cw, "Ẩn khi toàn màn hình", "Tự ẩn khi chơi game hoặc xem video fullscreen", cfg.dynamic.hide_in_fullscreen, HitAction::ToggleFullscreenHide);
-                }
-                2 => {
-                    draw_text(&ctx, dwrite, &brush, "Giao diện macOS (ConGOS Shell)", Rect { x: cx, y, w: cw, h: 30.0 }, 22.0, 700, false, rgba(0xFF, 0xFF, 0xFF, 0xFF));
-                    y += 44.0;
-                    draw_choice_row(&ctx, dwrite, &brush, &mut hits, cx, &mut y, cw, "Chủ đề Liquid Glass", "Áp dụng cho Menu Bar, Dock, Control Center của ConGOS", &[
-                        ("Golden", cfg.wacos.theme == WacosTheme::Golden, HitAction::SetWacosTheme(WacosTheme::Golden)),
-                        ("Tahoe", cfg.wacos.theme == WacosTheme::Tahoe, HitAction::SetWacosTheme(WacosTheme::Tahoe)),
-                        ("Sequoia", cfg.wacos.theme == WacosTheme::Sequoia, HitAction::SetWacosTheme(WacosTheme::Sequoia)),
-                        ("Leopard", cfg.wacos.theme == WacosTheme::Leopard, HitAction::SetWacosTheme(WacosTheme::Leopard)),
-                    ]);
-                    draw_toggle_row(&ctx, dwrite, &brush, &mut hits, cx, &mut y, cw, "Thanh tiêu đề nút macOS ở chế độ Nhẹ", "Chạy riêng nút đèn giao thông (~5MB RAM) không cần mở full Shell", cfg.wacos.titlebars, HitAction::ToggleTitlebars);
-                    draw_toggle_row(&ctx, dwrite, &brush, &mut hits, cx, &mut y, cw, "Hiệu ứng mở/đóng cửa sổ", "Hoạt ảnh phóng thu kiểu macOS", cfg.wacos.animate_windows, HitAction::ToggleAnimate);
-                    draw_toggle_row(&ctx, dwrite, &brush, &mut hits, cx, &mut y, cw, "Đặt Menu Bar xuống cạnh Dock", "Đưa thanh menu xuống dưới cùng màn hình", cfg.wacos.menubar_bottom, HitAction::ToggleMenubarBottom);
-                }
-                _ => {
-                    draw_text(&ctx, dwrite, &brush, "File Explorer (ConGOS)", Rect { x: cx, y, w: cw, h: 30.0 }, 22.0, 700, false, rgba(0xFF, 0xFF, 0xFF, 0xFF));
-                    y += 44.0;
-                    draw_toggle_row(&ctx, dwrite, &brush, &mut hits, cx, &mut y, cw, "Dùng ConGOS Explorer làm trình quản lý tệp", "Thay thế Explorer mặc định khi mở thư mục từ ConGOS", cfg.explorer.use_rustyfiles, HitAction::ToggleUseRustyfiles);
-                    let card = Rect { x: cx, y, w: cw, h: 66.0 };
-                    fill_rr(&ctx, &brush, card, 10.0, rgba(0xFF, 0xFF, 0xFF, 0x10));
-                    draw_text(&ctx, dwrite, &brush, "Khởi chạy File Explorer", Rect { x: cx + 14.0, y: y + 10.0, w: cw - 190.0, h: 20.0 }, 13.5, 600, false, rgba(0xFF, 0xFF, 0xFF, 0xFF));
-                    draw_text(&ctx, dwrite, &brush, "Mở cửa sổ ConGOS Explorer ngay (chỉ tốn RAM khi đang mở)", Rect { x: cx + 14.0, y: y + 32.0, w: cw - 190.0, h: 20.0 }, 11.5, 400, false, rgba(0xB0, 0xB5, 0xC0, 0xFF));
-                    let btn = Rect { x: cx + cw - 160.0, y: y + 17.0, w: 146.0, h: 32.0 };
-                    fill_rr(&ctx, &brush, btn, 8.0, rgba(0x2B, 0xE4, 0xEA, 0xDD));
-                    draw_text(&ctx, dwrite, &brush, "Mở Explorer", btn, 12.5, 600, true, rgba(0x0B, 0x12, 0x16, 0xFF));
-                    hits.push((btn, HitAction::OpenExplorer));
-                }
-            }
+            // Retain only visible hits inside scroll view or sidebar clip
+            hits.retain(|(r, h)| match h {
+                HitAction::Nav(_) => r.y + r.h > nav_clip.y && r.y < nav_clip.y + nav_clip.h,
+                _ => r.y + r.h > view.y && r.y < view.y + view.h,
+            });
 
             let _ = interop.EndDraw();
         }
         self.hits = hits;
+    }
+
+    unsafe fn draw_row(&self, ctx: &ID2D1DeviceContext, brush: &ID2D1SolidColorBrush, r: Rect, row: &Row, hits: &mut Vec<(Rect, HitAction)>) {
+        let dw = &self.dev.dwrite;
+        unsafe {
+            match &row.control {
+                Control::Section(title) => {
+                    draw_txt(ctx, dw, &self.text, brush, title, Rect { x: r.x + 2.0, y: r.y + 8.0, w: r.w - 4.0, h: 20.0 }, 12.0, 700, FontFam::Text, 0, rgba(0x2B, 0xE4, 0xEA, 0xE0));
+                }
+                Control::Toggle(k) => {
+                    fill_rr(ctx, brush, r, 10.0, rgba(0xFF, 0xFF, 0xFF, 0x0E));
+                    draw_label_desc(ctx, dw, &self.text, brush, r, row.title, row.desc, 80.0);
+                    let on = settings_pages::get_toggle(&self.cfg, *k);
+                    let pill = Rect { x: r.x + r.w - 58.0, y: r.y + (r.h - 24.0) / 2.0, w: 44.0, h: 24.0 };
+                    fill_rr(ctx, brush, pill, 12.0, if on { rgba(0x2B, 0xE4, 0xEA, 0xFF) } else { rgba(0xFF, 0xFF, 0xFF, 0x26) });
+                    let kx = if on { pill.x + 23.0 } else { pill.x + 3.0 };
+                    fill_rr(ctx, brush, Rect { x: kx, y: pill.y + 3.0, w: 18.0, h: 18.0 }, 9.0, rgba(0x0D, 0x10, 0x14, 0xFF));
+                    hits.push((pill, HitAction::Toggle(*k)));
+                }
+                Control::Slider { key, min, max, step, unit } => {
+                    fill_rr(ctx, brush, r, 10.0, rgba(0xFF, 0xFF, 0xFF, 0x0E));
+                    draw_label_desc(ctx, dw, &self.text, brush, r, row.title, row.desc, 290.0);
+                    let val = settings_pages::get_slider(&self.cfg, *key);
+                    let frac = ((val - *min) / (*max - *min).max(1.0)).clamp(0.0, 1.0);
+                    let cy = r.y + r.h / 2.0;
+                    let val_str = format!("{}{}", val.round() as i64, unit);
+                    draw_txt(ctx, dw, &self.text, brush, &val_str, Rect { x: r.x + r.w - 284.0, y: cy - 10.0, w: 72.0, h: 20.0 }, 12.0, 600, FontFam::Mono, 2, rgba(0xC8, 0xD0, 0xDC, 0xFF));
+                    let track = Rect { x: r.x + r.w - 204.0, y: cy - 10.0, w: 188.0, h: 20.0 };
+                    fill_rr(ctx, brush, Rect { x: track.x, y: cy - 2.5, w: track.w, h: 5.0 }, 2.5, rgba(0xFF, 0xFF, 0xFF, 0x24));
+                    let fill_w = (track.w * frac).max(5.0);
+                    fill_rr(ctx, brush, Rect { x: track.x, y: cy - 2.5, w: fill_w, h: 5.0 }, 2.5, rgba(0x2B, 0xE4, 0xEA, 0xFF));
+                    let knob_x = (track.x + track.w * frac - 7.5).clamp(track.x - 3.0, track.x + track.w - 12.0);
+                    fill_rr(ctx, brush, Rect { x: knob_x, y: cy - 7.5, w: 15.0, h: 15.0 }, 7.5, rgba(0xFF, 0xFF, 0xFF, 0xFF));
+                    hits.push((Rect { x: track.x - 8.0, y: track.y - 4.0, w: track.w + 16.0, h: 28.0 }, HitAction::Slider { key: *key, min: *min, max: *max, step: *step, track }));
+                }
+                Control::Choice(key, opts) => {
+                    fill_rr(ctx, brush, r, 10.0, rgba(0xFF, 0xFF, 0xFF, 0x0E));
+                    let cur = settings_pages::get_choice(&self.cfg, *key);
+                    let chip_widths: Vec<f32> = opts
+                        .iter()
+                        .map(|(_, l)| (self.text.text_width(dw, l, 11.5, 600) + 22.0).max(56.0))
+                        .collect();
+                    let sum: f32 = chip_widths.iter().sum::<f32>() + (opts.len().saturating_sub(1) as f32) * 6.0;
+                    let inline = opts.len() <= 3 && sum <= r.w * 0.50;
+                    if inline {
+                        draw_label_desc(ctx, dw, &self.text, brush, r, row.title, row.desc, sum + 26.0);
+                        let mut cx = r.x + r.w - 14.0 - sum;
+                        let cy = r.y + (r.h - 28.0) / 2.0;
+                        for (idx, (val, lbl)) in opts.iter().enumerate() {
+                            let cw = chip_widths[idx];
+                            let cr = Rect { x: cx, y: cy, w: cw, h: 28.0 };
+                            let on = *val == cur;
+                            fill_rr(ctx, brush, cr, 7.0, if on { rgba(0x2B, 0xE4, 0xEA, 0xDD) } else { rgba(0xFF, 0xFF, 0xFF, 0x18) });
+                            draw_txt(ctx, dw, &self.text, brush, lbl, cr, 11.5, 600, FontFam::Text, 1, if on { rgba(0x0B, 0x12, 0x16, 0xFF) } else { rgba(0xEC, 0xEF, 0xF5, 0xFF) });
+                            hits.push((cr, HitAction::Choice(*key, val)));
+                            cx += cw + 6.0;
+                        }
+                    } else {
+                        draw_label_desc(ctx, dw, &self.text, brush, Rect { h: 52.0, ..r }, row.title, row.desc, 20.0);
+                        let start_x = r.x + 14.0;
+                        let max_x = r.x + r.w - 14.0;
+                        let mut cx = start_x;
+                        let mut cy = r.y + if row.desc.is_empty() { 40.0 } else { 56.0 };
+                        for (idx, (val, lbl)) in opts.iter().enumerate() {
+                            let cw = chip_widths[idx];
+                            if cx + cw > max_x && cx > start_x {
+                                cx = start_x;
+                                cy += 34.0;
+                            }
+                            let cr = Rect { x: cx, y: cy, w: cw, h: 28.0 };
+                            let on = *val == cur;
+                            fill_rr(ctx, brush, cr, 7.0, if on { rgba(0x2B, 0xE4, 0xEA, 0xDD) } else { rgba(0xFF, 0xFF, 0xFF, 0x18) });
+                            draw_txt(ctx, dw, &self.text, brush, lbl, cr, 11.5, 600, FontFam::Text, 1, if on { rgba(0x0B, 0x12, 0x16, 0xFF) } else { rgba(0xEC, 0xEF, 0xF5, 0xFF) });
+                            hits.push((cr, HitAction::Choice(*key, val)));
+                            cx += cw + 6.0;
+                        }
+                    }
+                }
+                Control::DynPreviewAndThemes => {
+                    // Live preview box
+                    let prev = Rect { x: r.x, y: r.y, w: r.w, h: 122.0 };
+                    fill_rr(ctx, brush, prev, 12.0, rgba(0xFF, 0xFF, 0xFF, 0x0C));
+                    let sw = DYN_THEMES.iter().find(|t| t.id == self.cfg.dynamic.theme).unwrap_or(&DYN_THEMES[0]);
+                    let alpha = if self.cfg.dynamic.theme == "congos_glass" {
+                        if self.cfg.dynamic.solid_when_closed { 0xFF } else { self.cfg.dynamic.glass_alpha.max(0x45) }
+                    } else {
+                        sw.fill.3
+                    };
+                    let fill = rgba(sw.fill.0, sw.fill.1, sw.fill.2, alpha);
+                    let acc = rgba(sw.accent.0, sw.accent.1, sw.accent.2, 0xFF);
+                    let fg = if sw.dark_text { rgba(0x1C, 0x1C, 0x1E, 0xFF) } else { rgba(0xFF, 0xFF, 0xFF, 0xFF) };
+
+                    let cw_isl = (self.cfg.dynamic.collapsed_w as f32).min(prev.w * 0.42);
+                    let ch_isl = (self.cfg.dynamic.collapsed_h as f32).clamp(24.0, 44.0);
+                    let closed = Rect { x: prev.x + prev.w * 0.25 - cw_isl / 2.0, y: prev.y + (prev.h - ch_isl) / 2.0, w: cw_isl, h: ch_isl };
+                    fill_rr(ctx, brush, closed, (self.cfg.dynamic.radius_collapsed as f32).min(ch_isl / 2.0), fill);
+                    fill_rr(ctx, brush, Rect { x: closed.x + closed.w - 20.0, y: closed.y + ch_isl / 2.0 - 4.0, w: 8.0, h: 8.0 }, 4.0, acc);
+
+                    let k = (prev.h - 24.0) / (self.cfg.dynamic.expanded_h as f32).max(160.0);
+                    let ew = (self.cfg.dynamic.expanded_w as f32 * k).min(prev.w * 0.48);
+                    let eh = prev.h - 24.0;
+                    let open_r = Rect { x: prev.x + prev.w * 0.72 - ew / 2.0, y: prev.y + 12.0, w: ew, h: eh };
+                    fill_rr(ctx, brush, open_r, (self.cfg.dynamic.radius_expanded as f32 * k).clamp(8.0, 28.0), fill);
+                    draw_txt(ctx, dw, &self.text, brush, "Nhạc • Tác vụ • Bảng nhớ tạm", Rect { x: open_r.x + 8.0, y: open_r.y + 8.0, w: open_r.w - 16.0, h: 18.0 }, 11.0, 600, FontFam::Text, 1, fg);
+                    fill_rr(ctx, brush, Rect { x: open_r.x + 16.0, y: open_r.y + open_r.h - 20.0, w: open_r.w - 32.0, h: 4.0 }, 2.0, rgba(0xFF, 0xFF, 0xFF, 0x26));
+                    fill_rr(ctx, brush, Rect { x: open_r.x + 16.0, y: open_r.y + open_r.h - 20.0, w: (open_r.w - 32.0) * 0.45, h: 4.0 }, 2.0, acc);
+
+                    // Swatch card grid
+                    let box_r = Rect { x: r.x, y: r.y + 132.0, w: r.w, h: r.h - 132.0 };
+                    fill_rr(ctx, brush, box_r, 10.0, rgba(0xFF, 0xFF, 0xFF, 0x0E));
+                    draw_txt(ctx, dw, &self.text, brush, "Bảng màu Dynamic Island", Rect { x: box_r.x + 14.0, y: box_r.y + 10.0, w: box_r.w - 28.0, h: 20.0 }, 13.5, 600, FontFam::Text, 0, rgba(0xFF, 0xFF, 0xFF, 0xFF));
+                    let in_row = ((r.w - 28.0 + 10.0) / 118.0).floor().max(1.0) as usize;
+                    for (i, t) in DYN_THEMES.iter().enumerate() {
+                        let card_x = box_r.x + 14.0 + (i % in_row) as f32 * 118.0;
+                        let card_y = box_r.y + 40.0 + (i / in_row) as f32 * 70.0;
+                        let card = Rect { x: card_x, y: card_y, w: 108.0, h: 60.0 };
+                        let active = self.cfg.dynamic.theme == t.id;
+                        if active {
+                            fill_rr(ctx, brush, Rect { x: card.x - 2.5, y: card.y - 2.5, w: card.w + 5.0, h: card.h + 5.0 }, 11.5, rgba(t.accent.0, t.accent.1, t.accent.2, 0xFF));
+                        }
+                        fill_rr(ctx, brush, card, 9.0, rgba(t.fill.0, t.fill.1, t.fill.2, t.fill.3));
+                        let pill_col = if t.dark_text { rgba(0x1C, 0x1C, 0x1E, 0xD8) } else { rgba(0xFF, 0xFF, 0xFF, 0xDC) };
+                        fill_rr(ctx, brush, Rect { x: card.x + 12.0, y: card.y + 13.0, w: 42.0, h: 9.0 }, 4.5, pill_col);
+                        fill_rr(ctx, brush, Rect { x: card.x + card.w - 22.0, y: card.y + 13.0, w: 10.0, h: 10.0 }, 5.0, rgba(t.accent.0, t.accent.1, t.accent.2, 0xFF));
+                        let label_col = if t.dark_text { rgba(0x14, 0x14, 0x18, 0xFF) } else { rgba(0xFF, 0xFF, 0xFF, 0xFF) };
+                        draw_txt(ctx, dw, &self.text, brush, t.name, Rect { x: card.x + 10.0, y: card.y + 32.0, w: card.w - 20.0, h: 20.0 }, 11.5, 600, FontFam::Text, 0, label_col);
+                        hits.push((card, HitAction::SetDynTheme(t.id)));
+                    }
+                }
+                Control::DynPanels => {
+                    fill_rr(ctx, brush, r, 10.0, rgba(0xFF, 0xFF, 0xFF, 0x0E));
+                    draw_txt(ctx, dw, &self.text, brush, row.title, Rect { x: r.x + 14.0, y: r.y + 10.0, w: r.w - 28.0, h: 20.0 }, 13.5, 600, FontFam::Text, 0, rgba(0xFF, 0xFF, 0xFF, 0xFF));
+                    let col_w = (r.w - 38.0) / 2.0;
+                    for (i, (key, label)) in ALL_PANELS.iter().enumerate() {
+                        let col = i % 2;
+                        let row_i = i / 2;
+                        let cell = Rect {
+                            x: r.x + 14.0 + col as f32 * (col_w + 10.0),
+                            y: r.y + 42.0 + row_i as f32 * 40.0,
+                            w: col_w,
+                            h: 34.0,
+                        };
+                        fill_rr(ctx, brush, cell, 8.0, rgba(0xFF, 0xFF, 0xFF, 0x0A));
+                        draw_txt(ctx, dw, &self.text, brush, label, Rect { x: cell.x + 12.0, y: cell.y, w: cell.w - 64.0, h: cell.h }, 12.5, 500, FontFam::Text, 0, rgba(0xEE, 0xF2, 0xF8, 0xFF));
+                        let on = self.cfg.dynamic.panels.iter().any(|p| p == key);
+                        let pill = Rect { x: cell.x + cell.w - 48.0, y: cell.y + 6.0, w: 38.0, h: 22.0 };
+                        fill_rr(ctx, brush, pill, 11.0, if on { rgba(0x2B, 0xE4, 0xEA, 0xFF) } else { rgba(0xFF, 0xFF, 0xFF, 0x24) });
+                        let kx = if on { pill.x + 19.0 } else { pill.x + 3.0 };
+                        fill_rr(ctx, brush, Rect { x: kx, y: pill.y + 3.0, w: 16.0, h: 16.0 }, 8.0, rgba(0x0D, 0x10, 0x14, 0xFF));
+                        hits.push((pill, HitAction::TogglePanel(key)));
+                    }
+                }
+                Control::UpdateCard => {
+                    fill_rr(ctx, brush, r, 10.0, rgba(0xFF, 0xFF, 0xFF, 0x10));
+                    let status_text: String = match &self.update {
+                        UpdateState::Idle => format!("Sẵn sàng kiểm tra tại {REPO_URL}"),
+                        UpdateState::Checking => "Đang kiểm tra bản phát hành mới trên GitHub...".into(),
+                        UpdateState::Latest => "ConGOS đang ở phiên bản mới nhất".into(),
+                        UpdateState::Ready { version, .. } => format!("Đã tải xong bản {version} — sẵn sàng cài đặt"),
+                        UpdateState::Error(e) => e.clone(),
+                    };
+                    draw_txt(ctx, dw, &self.text, brush, row.title, Rect { x: r.x + 14.0, y: r.y + 11.0, w: r.w - 190.0, h: 20.0 }, 13.5, 600, FontFam::Text, 0, rgba(0xFF, 0xFF, 0xFF, 0xFF));
+                    draw_txt(ctx, dw, &self.text, brush, &status_text, Rect { x: r.x + 14.0, y: r.y + 34.0, w: r.w - 190.0, h: 20.0 }, 11.5, 400, FontFam::Text, 0, rgba(0xB0, 0xB6, 0xC2, 0xFF));
+                    let btn = Rect { x: r.x + r.w - 160.0, y: r.y + 20.0, w: 146.0, h: 32.0 };
+                    let lbl = if matches!(self.update, UpdateState::Ready { .. }) { "Cài đặt ngay" } else { "Kiểm tra ngay" };
+                    fill_rr(ctx, brush, btn, 8.0, rgba(0x2B, 0xE4, 0xEA, 0xDD));
+                    draw_txt(ctx, dw, &self.text, brush, lbl, btn, 12.0, 600, FontFam::Text, 1, rgba(0x0B, 0x12, 0x16, 0xFF));
+                    hits.push((btn, HitAction::Action(ActionId::CheckOrInstallUpdate)));
+                }
+                Control::Action { id, btn, primary } => {
+                    fill_rr(ctx, brush, r, 10.0, rgba(0xFF, 0xFF, 0xFF, 0x0E));
+                    draw_label_desc(ctx, dw, &self.text, brush, r, row.title, row.desc, 175.0);
+                    let br = Rect { x: r.x + r.w - 154.0, y: r.y + (r.h - 32.0) / 2.0, w: 140.0, h: 32.0 };
+                    fill_rr(ctx, brush, br, 8.0, if *primary { rgba(0x2B, 0xE4, 0xEA, 0xDD) } else { rgba(0xFF, 0xFF, 0xFF, 0x1A) });
+                    draw_txt(ctx, dw, &self.text, brush, btn, br, 12.0, 600, FontFam::Text, 1, if *primary { rgba(0x0B, 0x12, 0x16, 0xFF) } else { rgba(0xFF, 0xFF, 0xFF, 0xFF) });
+                    hits.push((br, HitAction::Action(*id)));
+                }
+            }
+        }
+    }
+}
+
+fn count_wrap_rows(widths: &[f32], max_w: f32, gap: f32) -> usize {
+    let mut rows = 1;
+    let mut cur = 0.0;
+    for &w in widths {
+        if cur > 0.0 && cur + gap + w > max_w {
+            rows += 1;
+            cur = w;
+        } else {
+            cur = if cur > 0.0 { cur + gap + w } else { w };
+        }
+    }
+    rows
+}
+
+unsafe fn draw_label_desc(
+    ctx: &ID2D1DeviceContext,
+    dw: &IDWriteFactory,
+    cache: &TextCache,
+    brush: &ID2D1SolidColorBrush,
+    r: Rect,
+    title: &str,
+    desc: &str,
+    right_pad: f32,
+) {
+    unsafe {
+        let tw = (r.w - right_pad - 20.0).max(120.0);
+        if desc.is_empty() {
+            draw_txt(ctx, dw, cache, brush, title, Rect { x: r.x + 14.0, y: r.y, w: tw, h: r.h }, 13.5, 600, FontFam::Text, 0, rgba(0xFF, 0xFF, 0xFF, 0xFF));
+        } else {
+            draw_txt(ctx, dw, cache, brush, title, Rect { x: r.x + 14.0, y: r.y + 9.0, w: tw, h: 22.0 }, 13.5, 600, FontFam::Text, 0, rgba(0xFF, 0xFF, 0xFF, 0xFF));
+            draw_txt(ctx, dw, cache, brush, desc, Rect { x: r.x + 14.0, y: r.y + 32.0, w: tw, h: 18.0 }, 11.5, 400, FontFam::Text, 0, rgba(0xA6, 0xAD, 0xBC, 0xFF));
+        }
     }
 }
 
 unsafe fn fill_rr(ctx: &ID2D1DeviceContext, brush: &ID2D1SolidColorBrush, r: Rect, rad: f32, c: D2D1_COLOR_F) {
     unsafe {
         brush.SetColor(&c);
-        let rr = D2D1_ROUNDED_RECT {
-            rect: D2D_RECT_F { left: r.x, top: r.y, right: r.x + r.w, bottom: r.y + r.h },
-            radiusX: rad,
-            radiusY: rad,
-        };
+        let rr = D2D1_ROUNDED_RECT { rect: d2d_rect(r), radiusX: rad, radiusY: rad };
         ctx.FillRoundedRectangle(&rr, brush);
     }
 }
 
 #[allow(clippy::too_many_arguments)]
-unsafe fn draw_text(
+unsafe fn draw_txt(
     ctx: &ID2D1DeviceContext,
     dw: &IDWriteFactory,
+    cache: &TextCache,
     brush: &ID2D1SolidColorBrush,
     s: &str,
     r: Rect,
     size: f32,
     weight: u16,
-    center: bool,
+    fam: FontFam,
+    align: u8,
     c: D2D1_COLOR_F,
 ) {
+    let Some(fmt) = cache.get(dw, size, weight, fam, align) else {
+        return;
+    };
     unsafe {
-        let Ok(fmt) = dw.CreateTextFormat(
-            w!("Segoe UI Variable Text"),
-            None,
-            DWRITE_FONT_WEIGHT(weight as i32),
-            DWRITE_FONT_STYLE_NORMAL,
-            DWRITE_FONT_STRETCH_NORMAL,
-            size,
-            w!("vi-vn"),
-        ) else {
-            return;
-        };
-        let _ = fmt.SetTextAlignment(if center { DWRITE_TEXT_ALIGNMENT_CENTER } else { DWRITE_TEXT_ALIGNMENT_LEADING });
-        let _ = fmt.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-        let _ = fmt.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
         brush.SetColor(&c);
         let wide = HSTRING::from(s);
-        ctx.DrawText(
-            &wide,
-            &fmt,
-            &D2D_RECT_F { left: r.x, top: r.y, right: r.x + r.w, bottom: r.y + r.h },
-            brush,
-            D2D1_DRAW_TEXT_OPTIONS_CLIP,
-            DWRITE_MEASURING_MODE_NATURAL,
-        );
+        ctx.DrawText(&wide, &fmt, &d2d_rect(r), brush, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
     }
 }
 
-unsafe fn draw_toggle_row(
-    ctx: &ID2D1DeviceContext,
-    dw: &IDWriteFactory,
-    brush: &ID2D1SolidColorBrush,
-    hits: &mut Vec<(Rect, HitAction)>,
-    x: f32,
-    y: &mut f32,
-    w: f32,
-    title: &str,
-    desc: &str,
-    on: bool,
-    act: HitAction,
-) {
-    unsafe {
-        let card = Rect { x, y: *y, w, h: 62.0 };
-        fill_rr(ctx, brush, card, 10.0, rgba(0xFF, 0xFF, 0xFF, 0x10));
-        draw_text(ctx, dw, brush, title, Rect { x: x + 14.0, y: *y + 8.0, w: w - 90.0, h: 22.0 }, 13.5, 600, false, rgba(0xFF, 0xFF, 0xFF, 0xFF));
-        draw_text(ctx, dw, brush, desc, Rect { x: x + 14.0, y: *y + 32.0, w: w - 90.0, h: 18.0 }, 11.5, 400, false, rgba(0xB0, 0xB5, 0xC0, 0xFF));
-
-        let pill = Rect { x: x + w - 58.0, y: *y + 19.0, w: 44.0, h: 24.0 };
-        fill_rr(ctx, brush, pill, 12.0, if on { rgba(0x2B, 0xE4, 0xEA, 0xFF) } else { rgba(0xFF, 0xFF, 0xFF, 0x26) });
-        let knob_x = if on { pill.x + 22.0 } else { pill.x + 3.0 };
-        fill_rr(ctx, brush, Rect { x: knob_x, y: pill.y + 3.0, w: 18.0, h: 18.0 }, 9.0, rgba(0x10, 0x12, 0x16, 0xFF));
-        hits.push((pill, act));
-        *y += 70.0;
-    }
-}
-
-unsafe fn draw_choice_row(
-    ctx: &ID2D1DeviceContext,
-    dw: &IDWriteFactory,
-    brush: &ID2D1SolidColorBrush,
-    hits: &mut Vec<(Rect, HitAction)>,
-    x: f32,
-    y: &mut f32,
-    w: f32,
-    title: &str,
-    desc: &str,
-    opts: &[(&str, bool, HitAction)],
-) {
-    unsafe {
-        let card = Rect { x, y: *y, w, h: 66.0 };
-        fill_rr(ctx, brush, card, 10.0, rgba(0xFF, 0xFF, 0xFF, 0x10));
-        let chip_w = 88.0;
-        let total_chips = opts.len() as f32 * (chip_w + 6.0);
-        draw_text(ctx, dw, brush, title, Rect { x: x + 14.0, y: *y + 10.0, w: (w - total_chips - 24.0).max(120.0), h: 22.0 }, 13.5, 600, false, rgba(0xFF, 0xFF, 0xFF, 0xFF));
-        draw_text(ctx, dw, brush, desc, Rect { x: x + 14.0, y: *y + 34.0, w: (w - total_chips - 24.0).max(120.0), h: 18.0 }, 11.5, 400, false, rgba(0xB0, 0xB5, 0xC0, 0xFF));
-
-        let mut cx = x + w - 14.0 - total_chips + 6.0;
-        for (lbl, active, act) in opts {
-            let r = Rect { x: cx, y: *y + 18.0, w: chip_w, h: 30.0 };
-            fill_rr(ctx, brush, r, 7.0, if *active { rgba(0x2B, 0xE4, 0xEA, 0xDD) } else { rgba(0xFF, 0xFF, 0xFF, 0x18) });
-            draw_text(ctx, dw, brush, lbl, r, 11.5, 600, true, if *active { rgba(0x0B, 0x12, 0x16, 0xFF) } else { rgba(0xFF, 0xFF, 0xFF, 0xFF) });
-            hits.push((r, act.clone()));
-            cx += chip_w + 6.0;
-        }
-        *y += 74.0;
-    }
+fn d2d_rect(r: Rect) -> D2D_RECT_F {
+    D2D_RECT_F { left: r.x, top: r.y, right: r.x + r.w, bottom: r.y + r.h }
 }
 
 fn rgba(r: u8, g: u8, b: u8, a: u8) -> D2D1_COLOR_F {
     D2D1_COLOR_F { r: r as f32 / 255.0, g: g as f32 / 255.0, b: b as f32 / 255.0, a: a as f32 / 255.0 }
+}
+
+fn open_opt_dir(dir: Option<PathBuf>) {
+    if let Some(d) = dir {
+        let _ = std::fs::create_dir_all(&d);
+        shell_open(&d.to_string_lossy());
+    }
+}
+
+fn shell_open(path: &str) {
+    unsafe {
+        let _ = ShellExecuteW(None, w!("open"), &HSTRING::from(path), None, None, SW_SHOWNORMAL);
+    }
 }
