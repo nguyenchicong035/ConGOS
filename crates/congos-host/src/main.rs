@@ -10,10 +10,10 @@ mod updater;
 use std::path::PathBuf;
 use std::process::Command;
 
-use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Threading::{CloseHandle, CreateMutexW};
+use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::System::WinRT::{
     CreateDispatcherQueueController, DQTAT_COM_STA, DQTYPE_THREAD_CURRENT, DispatcherQueueOptions,
 };
@@ -99,8 +99,6 @@ fn run() -> windows::core::Result<()> {
             ..Default::default()
         };
         RegisterClassW(&wc);
-        // Hidden top-level tool window (not HWND_MESSAGE) so broadcast messages
-        // like TaskbarCreated reach the host when Windows Explorer restarts.
         let hwnd = CreateWindowExW(
             WS_EX_TOOLWINDOW,
             HOST_CLASS,
