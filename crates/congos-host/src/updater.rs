@@ -20,10 +20,7 @@ use windows::core::HSTRING;
 use crate::config::data_dir;
 
 pub const REPO_URL: &str = "https://github.com/nguyenchicong035/ConGOS";
-const FEED: &str = match option_env!("CONGOS_FEED") {
-    Some(f) => f,
-    None => "https://github.com/nguyenchicong035/ConGOS/releases/latest/download/",
-};
+const FEED: &str = "https://github.com/nguyenchicong035/ConGOS/releases/latest/download/";
 const MAX_PKG_BYTES: u32 = 250 * 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -133,6 +130,9 @@ pub fn check_blocking() -> UpdateState {
     };
     if remote <= current_version() {
         return UpdateState::Latest;
+    }
+    if m.asset != "ConGOS-Package.zip" {
+        return UpdateState::Error("Sai tên gói cập nhật ConGOS".into());
     }
     let zip_url = format!("{FEED}{}", m.asset);
     let Ok(pkg) = get_bytes(&client, &zip_url, MAX_PKG_BYTES) else {
