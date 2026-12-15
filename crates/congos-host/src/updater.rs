@@ -9,7 +9,7 @@ use windows::Web::Http::Filters::{
     HttpBaseProtocolFilter, HttpCacheReadBehavior, HttpCacheWriteBehavior, HttpCookieUsageBehavior,
 };
 use windows::Web::Http::{HttpClient, HttpCompletionOption};
-use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
+use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::Security::Cryptography::{
     BCRYPT_ALG_HANDLE, BCRYPT_SHA256_ALG_HANDLE, BCryptHash,
 };
@@ -162,7 +162,7 @@ pub fn apply_staged_update(zip_path: &Path) -> Result<(), String> {
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| e.to_string())?;
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
-        let Some(rel) = entry.enclosed_name().map(Path::to_path_buf) else { continue };
+        let Some(rel) = entry.enclosed_name() else { continue };
         let dst = staging.join(rel);
         if entry.is_dir() {
             std::fs::create_dir_all(&dst).map_err(|e| e.to_string())?;
@@ -197,7 +197,7 @@ pub fn apply_staged_update(zip_path: &Path) -> Result<(), String> {
 pub fn run_apply_update(staging: &Path, target_dir: &Path, pid: u32) -> i32 {
     unsafe {
         if let Ok(proc_h) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
-            let _ = WaitForSingleObject(proc_h, 15_000) == WAIT_OBJECT_0;
+            let _ = WaitForSingleObject(proc_h, 15_000);
             let _ = CloseHandle(proc_h);
         }
     }

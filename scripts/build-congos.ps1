@@ -39,7 +39,6 @@ Pop-Location
 Write-Host "==> [2/4] Syncing, Rebranding & Building Dynamic Module..."
 $pp = Sync-Repo "PixelPerch" "https://github.com/nguyenchicong035/PixelPerch.git"
 
-# Rebrand Cargo.toml & update endpoints
 $ppCargo = Join-Path $pp "Cargo.toml"
 $ppCargoText = Get-Content -Raw -Encoding UTF8 $ppCargo
 $ppCargoText = $ppCargoText -replace 'authors = \["Rover1218"\]', "authors = [`"$AuthorName`"]"
@@ -52,16 +51,14 @@ Set-Content -NoNewline -Encoding UTF8 $ppUpd $ppUpdText
 
 $ppRc = Join-Path $pp "res\app.rc"
 $ppRcText = @"
-#include <winver.h>
-#define RT_MANIFEST 24
-1 RT_MANIFEST "app.manifest"
+1 24 "app.manifest"
 1 ICON "pixelperch.ico"
 
-VS_VERSION_INFO VERSIONINFO
+1 VERSIONINFO
 FILEVERSION 0,1,0,0
 PRODUCTVERSION 0,1,0,0
-FILEOS VOS_NT_WINDOWS32
-FILETYPE VFT_APP
+FILEOS 0x40004
+FILETYPE 0x1
 BEGIN
   BLOCK "StringFileInfo"
   BEGIN
@@ -86,7 +83,6 @@ END
 "@
 Set-Content -NoNewline -Encoding ASCII $ppRc $ppRcText
 
-# Default primary monitor lock
 $cfgPath = Join-Path $pp "src\config\mod.rs"
 $cfgText = Get-Content -Raw -Encoding UTF8 $cfgPath
 $cfgText = $cfgText -replace '#\[default\]\s+Follow,\s+Primary,', "Follow,`r`n    #[default]`r`n    Primary,"
