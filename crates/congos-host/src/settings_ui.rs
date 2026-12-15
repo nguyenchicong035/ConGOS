@@ -94,6 +94,7 @@ impl RenderDev {
             D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION, D3D11CreateDevice, ID3D11Device,
         };
         unsafe {
+            let d3d = (|| -> Result<ID3D11Device> {
             let factory: IDXGIFactory6 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0))?;
             let adapter: IDXGIAdapter1 = factory.EnumAdapterByGpuPreference(0, DXGI_GPU_PREFERENCE_MINIMUM_POWER)?;
             let levels = [D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_0];
@@ -109,7 +110,17 @@ impl RenderDev {
                 None,
                 None,
             )?;
-            let d3d: ID3D11Device = d3d.unwrap();
+            d3d.ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))
+            })().or_else(|e| -> Result<ID3D11Device> {
+                use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_WARP;
+                use windows::Win32::Graphics::Dxgi::IDXGIAdapter;
+                crate::startup_log(&format!("GPU failed: {e:?}. Trying WARP"));
+                let mut software = None;
+                D3D11CreateDevice(None::<&IDXGIAdapter>, D3D_DRIVER_TYPE_WARP,
+                    Default::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None,
+                    D3D11_SDK_VERSION, Some(&mut software), None, None)?;
+                software.ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))
+            })?;
             let d2d_factory: ID2D1Factory1 = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
             let dxgi: IDXGIDevice = d3d.cast()?;
             let d2d = d2d_factory.CreateDevice(&dxgi)?;
@@ -275,7 +286,9 @@ pub fn open(dev: &RenderDev, host_hwnd: HWND, cfg: ConGOSConfig, update: UpdateS
         }
         return;
     }
-    let _ = create(dev, host_hwnd, cfg, update);
+    if let Err(e) = create(dev, host_hwnd, cfg, update) {
+        crate::startup_error("Mở cửa sổ cài đặt", &e);
+    }
 }
 
 pub fn refresh_update(update: UpdateState) {
