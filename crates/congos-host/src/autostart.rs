@@ -10,7 +10,7 @@ const RUN_KEY: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
 const VALUE: PCWSTR = w!("ConGOS");
 
 pub fn run_command(exe: &Path) -> String {
-    format!("\"{}\"", exe.display())
+    format!("\"{}\" --silent", exe.display())
 }
 
 pub fn apply(enabled: bool) -> windows::core::Result<()> {
