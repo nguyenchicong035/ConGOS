@@ -7,12 +7,16 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to create or upload .exe to (e.g. v1.0.0)"
+        description: "Release tag to create or upload .exe to (e.g. v1.0.2)"
         required: false
         default: ""
 
 permissions:
   contents: write
+
+concurrency:
+  group: congos-build-release
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -34,7 +38,13 @@ jobs:
           if (-not $tag -and '${{ github.ref_type }}' -eq 'tag') {
             $tag = '${{ github.ref_name }}'
           }
-          $v = if ($tag) { $tag.TrimStart('v') } else { '0.1.0' }
+          if (-not $tag) {
+            $m = Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1
+            $v = if ($m) { $m.Matches.Groups[1].Value } else { '0.1.0' }
+            $tag = "v$v"
+          } else {
+            $v = $tag.TrimStart('v')
+          }
           "version=$v" | Out-File -Append $env:GITHUB_OUTPUT
           "tag=$tag" | Out-File -Append $env:GITHUB_OUTPUT
 
@@ -58,10 +68,18 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          $ErrorActionPreference = 'Continue'
           $tag = '${{ steps.ver.outputs.tag }}'
-          gh release view $tag 2>$null
-          if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag ConGOS-Setup.exe ConGOS-Package.zip update.json --clobber
-          } else {
+          $exists = $false
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) { $exists = $true }
+          $isManualOrTag = ('${{ github.event_name }}' -eq 'workflow_dispatch') -or ('${{ github.ref_type }}' -eq 'tag')
+          if (-not $exists) {
             gh release create $tag ConGOS-Setup.exe ConGOS-Package.zip update.json --title "ConGOS $tag" --notes "ConGOS by CongDev (nguyenchicong035) — WinRust Host, Dynamic Island, Explorer & macOS Shell." --latest
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          } elseif ($isManualOrTag) {
+            gh release upload $tag ConGOS-Setup.exe ConGOS-Package.zip update.json --clobber
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          } else {
+            Write-Host "Release $tag already exists; bump Cargo.toml version or trigger workflow_dispatch to republish."
           }
