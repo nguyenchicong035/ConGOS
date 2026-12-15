@@ -2,6 +2,7 @@
 
 mod autostart;
 mod config;
+mod settings_pages;
 mod settings_ui;
 mod supervisor;
 mod tray;
@@ -27,7 +28,8 @@ use windows::core::{PCWSTR, w};
 
 use config::{ConGOSConfig, ShellMode};
 use settings_ui::{
-    RenderDev, WM_APP_CHECK_UPDATE, WM_APP_INSTALL_UPDATE, WM_APP_OPEN_EXPLORER, WM_APP_SYNC,
+    RenderDev, WM_APP_CHECK_UPDATE, WM_APP_INSTALL_UPDATE, WM_APP_OPEN_EXPLORER,
+    WM_APP_RESTART_MODULES, WM_APP_SYNC,
 };
 use supervisor::Supervisor;
 use tray::{Tray, TrayCommand, WM_APP_TRAY};
@@ -68,6 +70,13 @@ fn main() {
     if run().is_err() {
         std::process::exit(1);
     }
+}
+
+fn sync_all(cfg: &ConGOSConfig, exe_dir: &PathBuf) {
+    let _ = autostart::apply(cfg.general.start_with_windows);
+    let _ = config::sync_pixelperch(cfg, exe_dir);
+    let _ = config::sync_wacos(cfg);
+    let _ = config::sync_rustyfiles(cfg);
 }
 
 fn run() -> windows::core::Result<()> {
@@ -117,9 +126,7 @@ fn run() -> windows::core::Result<()> {
         let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from)).unwrap_or_else(|| PathBuf::from("."));
         let dev = RenderDev::new()?;
         let cfg = config::load();
-        let _ = autostart::apply(cfg.general.start_with_windows);
-        let _ = config::sync_pixelperch(&cfg, &exe_dir);
-        let _ = config::sync_wacos(&cfg);
+        sync_all(&cfg, &exe_dir);
 
         let mut sup = Supervisor::new(exe_dir.clone());
         sup.reconcile(&cfg);
@@ -187,9 +194,7 @@ extern "system" fn host_wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
             }
             WM_APP_SYNC => {
                 st.cfg = config::load();
-                let _ = autostart::apply(st.cfg.general.start_with_windows);
-                let _ = config::sync_pixelperch(&st.cfg, &st.exe_dir);
-                let _ = config::sync_wacos(&st.cfg);
+                sync_all(&st.cfg, &st.exe_dir);
                 st.sup.reconcile(&st.cfg);
                 unsafe {
                     if st.cfg.general.auto_update {
@@ -198,6 +203,13 @@ extern "system" fn host_wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
                         let _ = KillTimer(Some(st.hwnd), TIMER_UPDATE_POLL);
                     }
                 }
+                return LRESULT(0);
+            }
+            WM_APP_RESTART_MODULES => {
+                st.cfg = config::load();
+                sync_all(&st.cfg, &st.exe_dir);
+                st.sup.shutdown();
+                st.sup.reconcile(&st.cfg);
                 return LRESULT(0);
             }
             WM_APP_OPEN_EXPLORER => {
