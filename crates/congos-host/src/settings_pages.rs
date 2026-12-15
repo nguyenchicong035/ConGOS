@@ -1079,17 +1079,17 @@ pub fn set_slider(cfg: &mut ConGOSConfig, k: SliderKey, v: f32) {
 
 pub fn toggle_panel(cfg: &mut ConGOSConfig, name: &str) {
     let cur = &cfg.dynamic.panels;
-    let exists = cur.iter().any(|p| p == name);
+    let exists = cur.iter().any(|p| p.as_str() == name);
     if exists {
         if cur.len() <= 1 {
             return;
         }
-        cfg.dynamic.panels.retain(|p| p != name);
+        cfg.dynamic.panels.retain(|p| p.as_str() != name);
     } else {
         let mut out = Vec::new();
-        for (k, _) in ALL_PANELS {
-            if *k == name || cur.iter().any(|p| p == k) {
-                out.push((*k).to_string());
+        for &(k, _) in ALL_PANELS {
+            if k == name || cur.iter().any(|p| p.as_str() == k) {
+                out.push(k.to_string());
             }
         }
         if out.is_empty() {
