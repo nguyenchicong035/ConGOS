@@ -271,7 +271,7 @@ impl HostState {
 
     fn run_tray(&mut self, cmd: TrayCommand) {
         match cmd {
-            TrayCommand::OpenSettings => settings_ui::open(&st_dev_or_copy(&self.dev), self.hwnd, self.cfg.clone(), self.update.clone()),
+            TrayCommand::OpenSettings => settings_ui::open(&self.dev, self.hwnd, self.cfg.clone(), self.update.clone()),
             TrayCommand::OpenExplorer => self.sup.open_explorer(None, self.cfg.explorer.use_rustyfiles),
             TrayCommand::ToggleShellMode => {
                 self.cfg.general.shell_mode = match self.cfg.general.shell_mode {
