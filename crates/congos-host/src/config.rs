@@ -576,10 +576,10 @@ pub fn sync_pixelperch(cfg: &ConGOSConfig, exe_dir: &Path) -> Result<(), String>
     root.insert("panels_version".into(), Value::Integer(1));
 
     {
-        let gen = table_at(&mut root, "general");
-        gen.insert("start_with_windows".into(), Value::Boolean(false));
-        gen.insert("updates".into(), Value::Boolean(false));
-        gen.insert(
+        let gen_tbl = table_at(&mut root, "general");
+        gen_tbl.insert("start_with_windows".into(), Value::Boolean(false));
+        gen_tbl.insert("updates".into(), Value::Boolean(false));
+        gen_tbl.insert(
             "follow".into(),
             Value::String(match d.follow {
                 FollowMode::Primary => "primary",
