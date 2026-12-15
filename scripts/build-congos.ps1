@@ -29,14 +29,14 @@ function Sync-Repo($Name, $Url) {
     return $dir
 }
 
-Write-Host "==> [1/4] Building ConGOS WinRust Host..."
+Write-Host "==> [1/5] Building ConGOS WinRust Host..."
 Push-Location $Root
 cargo build --release -p congos-host
 if ($LASTEXITCODE -ne 0) { throw "congos-host build failed" }
 Copy-Item "target\release\congos-host.exe" (Join-Path $Dist "congos.exe")
 Pop-Location
 
-Write-Host "==> [2/4] Syncing, Rebranding & Building Dynamic Module..."
+Write-Host "==> [2/5] Syncing, Rebranding & Building Dynamic Module..."
 $pp = Sync-Repo "PixelPerch" "https://github.com/nguyenchicong035/PixelPerch.git"
 
 $ppCargo = Join-Path $pp "Cargo.toml"
@@ -96,7 +96,7 @@ Copy-Item "target\release\pixelperch.exe" (Join-Path $Dist "pixelperch.exe")
 Pop-Location
 
 if (-not $SkipRustyfiles) {
-    Write-Host "==> [3/4] Syncing, Rebranding & Building ConGOS Explorer..."
+    Write-Host "==> [3/5] Syncing, Rebranding & Building ConGOS Explorer..."
     $rf = Sync-Repo "rustyfiles" "https://github.com/nguyenchicong035/rustyfiles.git"
     $rfRc = Join-Path $rf "crates\rf-app\rustyfiles.rc"
     $rfRcText = Get-Content -Raw -Encoding UTF8 $rfRc
@@ -114,7 +114,7 @@ if (-not $SkipRustyfiles) {
 }
 
 if (-not $SkipWacos) {
-    Write-Host "==> [4/4] Syncing, Rebranding & Building ConGOS Shell..."
+    Write-Host "==> [4/5] Syncing, Rebranding & Building ConGOS Shell..."
     $wacos = Sync-Repo "WacOS" "https://github.com/nguyenchicong035/WacOS.git"
 
     $nomes = Join-Path $wacos "src\comum\nomes.h"
@@ -146,7 +146,7 @@ if (-not $SkipWacos) {
     Pop-Location
 }
 
-Write-Host "==> Packaging ConGOS-Package.zip + update.json..."
+Write-Host "==> [5/5] Packaging ConGOS-Package.zip + update.json + ConGOS-Setup.exe..."
 $zipPath = Join-Path $Root "ConGOS-Package.zip"
 if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
 Compress-Archive -Path "$Dist\*" -DestinationPath $zipPath -CompressionLevel Optimal
@@ -160,4 +160,11 @@ $manifest = @{
     asset   = "ConGOS-Package.zip"
 } | ConvertTo-Json -Compress
 Set-Content -NoNewline -Encoding UTF8 (Join-Path $Root "update.json") $manifest
-Write-Host "Done! Package: $zipPath ($size bytes, sha256=$hash)"
+
+Push-Location $Root
+cargo build --release -p congos-setup
+if ($LASTEXITCODE -ne 0) { throw "congos-setup build failed" }
+Copy-Item "target\release\congos-setup.exe" (Join-Path $Root "ConGOS-Setup.exe")
+Pop-Location
+
+Write-Host "Done! ConGOS-Setup.exe + ConGOS-Package.zip ($size bytes, sha256=$hash)"

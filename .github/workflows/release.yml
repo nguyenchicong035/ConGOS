@@ -5,6 +5,11 @@ on:
     branches: [main]
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to create or upload .exe to (e.g. v1.0.0)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -21,18 +26,19 @@ jobs:
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
 
-      - name: Determine version
+      - name: Determine version and release tag
         id: ver
         shell: pwsh
         run: |
-          if ('${{ github.ref_type }}' -eq 'tag') {
-            $v = '${{ github.ref_name }}'.TrimStart('v')
-          } else {
-            $v = '0.1.0'
+          $tag = '${{ github.event.inputs.tag }}'
+          if (-not $tag -and '${{ github.ref_type }}' -eq 'tag') {
+            $tag = '${{ github.ref_name }}'
           }
+          $v = if ($tag) { $tag.TrimStart('v') } else { '0.1.0' }
           "version=$v" | Out-File -Append $env:GITHUB_OUTPUT
+          "tag=$tag" | Out-File -Append $env:GITHUB_OUTPUT
 
-      - name: Build ConGOS Suite (WinRust Host + PixelPerch + rustyfiles + WacOS Shell)
+      - name: Build ConGOS Suite + ConGOS-Setup.exe
         shell: pwsh
         run: .\scripts\build-congos.ps1 -Version "${{ steps.ver.outputs.version }}"
 
@@ -41,15 +47,21 @@ jobs:
         with:
           name: ConGOS-Release
           path: |
+            ConGOS-Setup.exe
             ConGOS-Package.zip
             update.json
             dist/
 
-      - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish or Upload to GitHub Release
+        if: steps.ver.outputs.tag != ''
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = '${{ github.ref_name }}'
-          gh release create $tag ConGOS-Package.zip update.json --title "ConGOS $tag" --notes "Unified WinRust build (ConGOS Host + PixelPerch Dynamic Island + rustyfiles Explorer + WacOS Shell)." --latest
+          $tag = '${{ steps.ver.outputs.tag }}'
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag ConGOS-Setup.exe ConGOS-Package.zip update.json --clobber
+          } else {
+            gh release create $tag ConGOS-Setup.exe ConGOS-Package.zip update.json --title "ConGOS $tag" --notes "ConGOS by CongDev (nguyenchicong035) — WinRust Host, Dynamic Island, Explorer & macOS Shell." --latest
+          }
