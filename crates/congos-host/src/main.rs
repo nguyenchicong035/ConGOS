@@ -44,7 +44,7 @@ const UPDATE_POLL_MS: u32 = 10 * 60 * 1000;
 struct HostState {
     hwnd: HWND,
     exe_dir: PathBuf,
-    dev: RenderDev,
+    dev: Option<RenderDev>,
     cfg: ConGOSConfig,
     sup: Supervisor,
     tray: Tray,
@@ -67,8 +67,44 @@ fn main() {
         return;
     }
 
-    if run().is_err() {
+    std::panic::set_hook(Box::new(|info| startup_log(&info.to_string())));
+    startup_log("Starting host");
+    if let Err(e) = run() {
+        startup_error("Khởi động ConGOS", &e);
         std::process::exit(1);
+    }
+}
+
+fn startup_log(message: &str) {
+    use std::io::Write;
+    if let Some(base) = std::env::var_os("LOCALAPPDATA") {
+        let dir = PathBuf::from(base).join("ConGOS");
+        let _ = std::fs::create_dir_all(&dir);
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("startup.log")) {
+            let _ = writeln!(f, "{:?} {message}", std::time::SystemTime::now());
+        }
+    }
+}
+
+fn startup_error(stage: &str, err: &windows::core::Error) {
+    use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+    let msg = format!("{stage}: {err:?}");
+    startup_log(&msg);
+    let wide = windows::core::HSTRING::from(msg.as_str());
+    unsafe { let _ = MessageBoxW(None, &wide, w!("ConGOS"), MB_OK | MB_ICONERROR); }
+}
+
+impl HostState {
+    fn show_settings(&mut self) {
+        if self.dev.is_none() {
+            match RenderDev::new() {
+                Ok(dev) => self.dev = Some(dev),
+                Err(e) => return startup_error("Khởi tạo đồ họa", &e),
+            }
+        }
+        if let Some(dev) = &self.dev {
+            settings_ui::open(dev, self.hwnd, self.cfg.clone(), self.update.clone());
+        }
     }
 }
 
@@ -125,7 +161,7 @@ fn run() -> windows::core::Result<()> {
         )?;
 
         let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from)).unwrap_or_else(|| PathBuf::from("."));
-        let dev = RenderDev::new()?;
+        let dev = None;
         let cfg = config::load();
         sync_all(&cfg, &exe_dir);
 
@@ -150,7 +186,7 @@ fn run() -> windows::core::Result<()> {
             SetTimer(Some(hwnd), TIMER_UPDATE_POLL, UPDATE_POLL_MS, None);
             let _ = PostMessageW(Some(hwnd), WM_APP_CHECK_UPDATE, WPARAM(0), LPARAM(0));
         }
-        if open_settings {
+        if open_settings || !silent {
             let _ = PostMessageW(Some(hwnd), WM_APP_SHOW_SETTINGS, WPARAM(0), LPARAM(0));
         }
 
@@ -190,7 +226,7 @@ extern "system" fn host_wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
                 return LRESULT(0);
             }
             WM_APP_SHOW_SETTINGS => {
-                settings_ui::open(&st.dev, st.hwnd, st.cfg.clone(), st.update.clone());
+                st.show_settings();
                 return LRESULT(0);
             }
             WM_APP_SYNC => {
@@ -271,7 +307,7 @@ impl HostState {
 
     fn run_tray(&mut self, cmd: TrayCommand) {
         match cmd {
-            TrayCommand::OpenSettings => settings_ui::open(&self.dev, self.hwnd, self.cfg.clone(), self.update.clone()),
+            TrayCommand::OpenSettings => self.show_settings(),
             TrayCommand::OpenExplorer => self.sup.open_explorer(None, self.cfg.explorer.use_rustyfiles),
             TrayCommand::ToggleShellMode => {
                 self.cfg.general.shell_mode = match self.cfg.general.shell_mode {
