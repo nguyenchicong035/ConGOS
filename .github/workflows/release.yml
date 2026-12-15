@@ -1,0 +1,55 @@
+name: Build and Release ConGOS
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Determine version
+        id: ver
+        shell: pwsh
+        run: |
+          if ('${{ github.ref_type }}' -eq 'tag') {
+            $v = '${{ github.ref_name }}'.TrimStart('v')
+          } else {
+            $v = '0.1.0'
+          }
+          "version=$v" | Out-File -Append $env:GITHUB_OUTPUT
+
+      - name: Build ConGOS Suite (WinRust Host + PixelPerch + rustyfiles + WacOS Shell)
+        shell: pwsh
+        run: .\scripts\build-congos.ps1 -Version "${{ steps.ver.outputs.version }}"
+
+      - name: Upload Package Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ConGOS-Release
+          path: |
+            ConGOS-Package.zip
+            update.json
+            dist/
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = '${{ github.ref_name }}'
+          gh release create $tag ConGOS-Package.zip update.json --title "ConGOS $tag" --notes "Unified WinRust build (ConGOS Host + PixelPerch Dynamic Island + rustyfiles Explorer + WacOS Shell)." --latest
