@@ -1,0 +1,44 @@
+name: ConGOS Windows preview
+on:
+  push:
+    branches: ['fix/congos-startup-preview']
+    paths: ['scripts/build-congos.ps1']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo check -p congos-host
+      - shell: pwsh
+        run: |
+          .\scripts\build-congos.ps1 -Version "1.0.2"
+          foreach ($name in 'congos.exe','pixelperch.exe','rustyfiles.exe','WacOSShell.exe','WacOSTitleBars.exe') {
+            if (!(Test-Path "dist/$name")) { throw "Missing $name" }
+          }
+          $p = Start-Process .\dist\congos.exe -ArgumentList '--settings' -PassThru
+          try {
+            for ($i=0; $i -lt 30; $i++) {
+              Start-Sleep 1
+              $p.Refresh()
+              if ($p.HasExited) { throw "Startup failed: $($p.ExitCode)" }
+              if ($p.MainWindowTitle -like 'ConGOS - *') { break }
+            }
+            if ($p.MainWindowTitle -notlike 'ConGOS - *') { throw "Settings did not open" }
+          } finally {
+            if (!$p.HasExited) { $p.Kill() }
+            Get-Content "$env:LOCALAPPDATA\ConGOS\startup.log" -ErrorAction SilentlyContinue
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ConGOS-Windows-preview
+          if-no-files-found: error
+          path: |
+            ConGOS-Setup.exe
+            ConGOS-Package.zip
