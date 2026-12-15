@@ -19,13 +19,22 @@ if (Test-Path $Dist) { Remove-Item -Recurse -Force $Dist }
 New-Item -ItemType Directory -Force $Dist | Out-Null
 
 function Sync-Repo($Name, $Url) {
-    $dir = Join-Path $Work $Name
-    if (Test-Path (Join-Path $dir ".git")) {
-        git -C $dir fetch --depth 1 origin main
-        git -C $dir reset --hard origin/main
-    } else {
-        git clone --depth 1 $Url $dir
+    $pins = @{
+        PixelPerch = '4fd1a14aefda37c1446587bfc567d6acb99cf0ec'
+        rustyfiles = 'f32732c7e18e219538cc75e23ff2a9a28b79121c'
+        WacOS = '7a525064f4f2d371a3e4b7488e935280cd58b9bc'
     }
+    $rev = $pins[$Name]
+    if (!$rev) { throw "Unknown component $Name" }
+    $dir = Join-Path $Work "$Name-$rev"
+    if (!(Test-Path (Join-Path $dir ".git"))) {
+        git init -q $dir | Out-Host
+        if ($LASTEXITCODE) { throw "Cannot initialize $Name" }
+    }
+    git -C $dir fetch --depth 1 $Url $rev | Out-Host
+    if ($LASTEXITCODE) { throw "Cannot fetch $Name $rev" }
+    git -C $dir checkout -q --detach --force $rev | Out-Host
+    if ($LASTEXITCODE) { throw "Cannot check out $Name $rev" }
     return $dir
 }
 
