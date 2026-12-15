@@ -4,7 +4,7 @@ members = ["crates/congos-host", "crates/congos-setup"]
 exclude = ["build_src"]
 
 [workspace.package]
-version = "0.1.0"
+version = "1.0.2"
 edition = "2024"
 authors = ["CongDev <113708372+nguyenchicong035@users.noreply.github.com>"]
 license = "MIT"
