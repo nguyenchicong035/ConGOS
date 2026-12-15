@@ -9,6 +9,11 @@ $Root = Split-Path -Parent $PSScriptRoot
 $Work = Join-Path $Root "build_src"
 $Dist = Join-Path $Root "dist"
 
+$AuthorName = "CongDev"
+$CompanyName = "Nguyen Chi Cong (CongDev)"
+$RepoUrl = "https://github.com/nguyenchicong035/ConGOS"
+$Copyright = "Copyright (C) 2026 CongDev (nguyenchicong035)"
+
 New-Item -ItemType Directory -Force $Work | Out-Null
 if (Test-Path $Dist) { Remove-Item -Recurse -Force $Dist }
 New-Item -ItemType Directory -Force $Dist | Out-Null
@@ -31,44 +36,113 @@ if ($LASTEXITCODE -ne 0) { throw "congos-host build failed" }
 Copy-Item "target\release\congos-host.exe" (Join-Path $Dist "congos.exe")
 Pop-Location
 
-Write-Host "==> [2/4] Syncing & Building PixelPerch (Dynamic Island WinRust)..."
+Write-Host "==> [2/4] Syncing, Rebranding & Building Dynamic Module..."
 $pp = Sync-Repo "PixelPerch" "https://github.com/nguyenchicong035/PixelPerch.git"
+
+# Rebrand Cargo.toml & update endpoints
+$ppCargo = Join-Path $pp "Cargo.toml"
+$ppCargoText = Get-Content -Raw -Encoding UTF8 $ppCargo
+$ppCargoText = $ppCargoText -replace 'authors = \["Rover1218"\]', "authors = [`"$AuthorName`"]"
+$ppCargoText = $ppCargoText -replace 'https://github\.com/Rover1218/PixelPerch', $RepoUrl
+Set-Content -NoNewline -Encoding UTF8 $ppCargo $ppCargoText
+
+$ppUpd = Join-Path $pp "src\update\mod.rs"
+$ppUpdText = (Get-Content -Raw -Encoding UTF8 $ppUpd) -replace 'https://github\.com/Rover1218/PixelPerch', $RepoUrl
+Set-Content -NoNewline -Encoding UTF8 $ppUpd $ppUpdText
+
+$ppRc = Join-Path $pp "res\app.rc"
+$ppRcText = @"
+#include <winver.h>
+#define RT_MANIFEST 24
+1 RT_MANIFEST "app.manifest"
+1 ICON "pixelperch.ico"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION 0,1,0,0
+PRODUCTVERSION 0,1,0,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "$CompanyName"
+      VALUE "Comments", "$RepoUrl"
+      VALUE "FileDescription", "ConGOS Dynamic Island"
+      VALUE "FileVersion", "0.1.0.0"
+      VALUE "InternalName", "pixelperch"
+      VALUE "LegalCopyright", "$Copyright"
+      VALUE "OriginalFilename", "pixelperch.exe"
+      VALUE "ProductName", "ConGOS"
+      VALUE "ProductVersion", "0.1.0.0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END
+"@
+Set-Content -NoNewline -Encoding ASCII $ppRc $ppRcText
+
+# Default primary monitor lock
 $cfgPath = Join-Path $pp "src\config\mod.rs"
-$cfgText = Get-Content -Raw $cfgPath
+$cfgText = Get-Content -Raw -Encoding UTF8 $cfgPath
 $cfgText = $cfgText -replace '#\[default\]\s+Follow,\s+Primary,', "Follow,`r`n    #[default]`r`n    Primary,"
 $cfgText = $cfgText -replace 'follow: FollowMode::Follow', 'follow: FollowMode::Primary'
 Set-Content -NoNewline -Encoding UTF8 $cfgPath $cfgText
 
 Push-Location $pp
 cargo build --release
-if ($LASTEXITCODE -ne 0) { throw "PixelPerch build failed" }
+if ($LASTEXITCODE -ne 0) { throw "Dynamic module build failed" }
 Copy-Item "target\release\pixelperch.exe" (Join-Path $Dist "pixelperch.exe")
 Pop-Location
 
 if (-not $SkipRustyfiles) {
-    Write-Host "==> [3/4] Syncing & Building rustyfiles (Explorer GPUI)..."
+    Write-Host "==> [3/4] Syncing, Rebranding & Building ConGOS Explorer..."
     $rf = Sync-Repo "rustyfiles" "https://github.com/nguyenchicong035/rustyfiles.git"
+    $rfRc = Join-Path $rf "crates\rf-app\rustyfiles.rc"
+    $rfRcText = Get-Content -Raw -Encoding UTF8 $rfRc
+    $rfRcText = $rfRcText -replace 'VALUE "CompanyName", "Gelen Medya"', "VALUE `"CompanyName`", `"$CompanyName`""
+    $rfRcText = $rfRcText -replace 'VALUE "FileDescription", "rustyfiles"', 'VALUE "FileDescription", "ConGOS Explorer"'
+    $rfRcText = $rfRcText -replace 'VALUE "ProductName", "rustyfiles"', 'VALUE "ProductName", "ConGOS"'
+    $rfRcText = $rfRcText -replace 'VALUE "InternalName", "rustyfiles"', "VALUE `"LegalCopyright`", `"$Copyright`"`r`n      VALUE `"Comments`", `"$RepoUrl`"`r`n      VALUE `"InternalName`", `"rustyfiles`""
+    Set-Content -NoNewline -Encoding UTF8 $rfRc $rfRcText
+
     Push-Location $rf
     cargo build --release --locked -p rf-app
-    if ($LASTEXITCODE -ne 0) { throw "rustyfiles build failed" }
+    if ($LASTEXITCODE -ne 0) { throw "Explorer build failed" }
     Copy-Item "target\release\rustyfiles.exe" (Join-Path $Dist "rustyfiles.exe")
     Pop-Location
 }
 
 if (-not $SkipWacos) {
-    Write-Host "==> [4/4] Syncing & Building WacOS (Shell + TitleBars)..."
+    Write-Host "==> [4/4] Syncing, Rebranding & Building ConGOS Shell..."
     $wacos = Sync-Repo "WacOS" "https://github.com/nguyenchicong035/WacOS.git"
+
     $nomes = Join-Path $wacos "src\comum\nomes.h"
     $nText = Get-Content -Raw -Encoding UTF8 $nomes
     $nText = $nText -replace 'L"WacOSFinder\.exe"', 'L"rustyfiles.exe"'
     $nText = $nText -replace 'L"WacOSSettings\.exe"', 'L"congos.exe"'
     Set-Content -NoNewline -Encoding UTF8 $nomes $nText
 
+    $rec = Join-Path $wacos "tools\recursos.ps1"
+    $recText = Get-Content -Raw -Encoding UTF8 $rec
+    $recText = $recText -replace 'VALUE "CompanyName", "WacOS"', "VALUE `"CompanyName`", `"$CompanyName`""
+    $recText = $recText -replace 'https://github\.com/renzyxx/WacOS', $RepoUrl
+    $recText = $recText -replace 'Copyright \(c\) 2026 renzyxx\. All rights reserved\.', $Copyright
+    $recText = $recText -replace 'VALUE "ProductName", "WacOS"', 'VALUE "ProductName", "ConGOS"'
+    $recText = $recText -replace 'WacOS \(Menu Bar, Dock and Spotlight\)', 'ConGOS Shell (Menu Bar, Dock and Spotlight)'
+    $recText = $recText -replace 'WacOS Title Bars', 'ConGOS Title Bars'
+    $recText = $recText -replace 'WacOS Window Frames', 'ConGOS Window Frames'
+    Set-Content -NoNewline -Encoding UTF8 $rec $recText
+
     Push-Location $wacos
     cmd /c "build.cmd shell"
-    if ($LASTEXITCODE -ne 0) { throw "WacOS shell build failed" }
+    if ($LASTEXITCODE -ne 0) { throw "Shell build failed" }
     cmd /c "build.cmd janelas"
-    if ($LASTEXITCODE -ne 0) { throw "WacOS janelas build failed" }
+    if ($LASTEXITCODE -ne 0) { throw "TitleBars build failed" }
     foreach ($f in @("WacOSShell.exe", "WacOSTitleBars.exe", "WacOSWindow.dll", "WacOSWindow32.dll", "WacOSGancho.dll", "WacOSGancho32.dll")) {
         $p = Join-Path $wacos "bin\$f"
         if (Test-Path $p) { Copy-Item $p (Join-Path $Dist $f) }

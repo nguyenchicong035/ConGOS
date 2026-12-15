@@ -462,7 +462,7 @@ impl SettingsWin {
 
             fill_rr(&ctx, &brush, Rect { x: 0.0, y: 0.0, w: SIDEBAR_W, h }, 0.0, rgba(0x12, 0x12, 0x16, 0x99));
             draw_text(&ctx, dwrite, &brush, "ConGOS", Rect { x: 20.0, y: 18.0, w: 180.0, h: 28.0 }, 20.0, 700, false, rgba(0xFF, 0xFF, 0xFF, 0xFF));
-            draw_text(&ctx, dwrite, &brush, concat!("v", env!("CARGO_PKG_VERSION"), " • WinRust"), Rect { x: 20.0, y: 46.0, w: 180.0, h: 18.0 }, 11.5, 400, false, rgba(0xA0, 0xA4, 0xB0, 0xFF));
+            draw_text(&ctx, dwrite, &brush, concat!("v", env!("CARGO_PKG_VERSION"), " • CongDev"), Rect { x: 20.0, y: 46.0, w: 180.0, h: 18.0 }, 11.5, 400, false, rgba(0xA0, 0xA4, 0xB0, 0xFF));
 
             let tabs = ["Tổng quan", "Dynamic Island", "Giao diện macOS", "File Explorer"];
             for (i, title) in tabs.iter().enumerate() {
@@ -482,9 +482,9 @@ impl SettingsWin {
                 0 => {
                     draw_text(&ctx, dwrite, &brush, "Tổng quan ConGOS", Rect { x: cx, y, w: cw, h: 30.0 }, 22.0, 700, false, rgba(0xFF, 0xFF, 0xFF, 0xFF));
                     y += 44.0;
-                    draw_choice_row(&ctx, dwrite, &brush, &mut hits, cx, &mut y, cw, "Chế độ chạy & Tối ưu RAM", "WinRust Nhẹ (~35MB RAM) hoặc WacOS Liquid Glass đầy đủ", &[
+                    draw_choice_row(&ctx, dwrite, &brush, &mut hits, cx, &mut y, cw, "Chế độ chạy & Tối ưu RAM", "WinRust Nhẹ (~35MB RAM) hoặc Giao diện Liquid Glass đầy đủ", &[
                         ("WinRust Nhẹ", cfg.general.shell_mode == ShellMode::Winrust, HitAction::SetShellMode(ShellMode::Winrust)),
-                        ("WacOS Shell", cfg.general.shell_mode == ShellMode::Wacos, HitAction::SetShellMode(ShellMode::Wacos)),
+                        ("macOS Shell", cfg.general.shell_mode == ShellMode::Wacos, HitAction::SetShellMode(ShellMode::Wacos)),
                     ]);
                     draw_toggle_row(&ctx, dwrite, &brush, &mut hits, cx, &mut y, cw, "Khởi động cùng Windows", "Tự mở ConGOS khi đăng nhập", cfg.general.start_with_windows, HitAction::ToggleAutostart);
                     draw_toggle_row(&ctx, dwrite, &brush, &mut hits, cx, &mut y, cw, "Tự động kiểm tra cập nhật", REPO_URL, cfg.general.auto_update, HitAction::ToggleAutoUpdate);
@@ -509,9 +509,12 @@ impl SettingsWin {
                     fill_rr(&ctx, &brush, btn, 8.0, rgba(0x2B, 0xE4, 0xEA, 0xDD));
                     draw_text(&ctx, dwrite, &brush, btn_lbl, btn, 12.5, 600, true, rgba(0x0B, 0x12, 0x16, 0xFF));
                     hits.push((btn, act));
+
+                    y += 82.0;
+                    draw_text(&ctx, dwrite, &brush, "Tác giả: CongDev (nguyenchicong035) • Dịch vụ mạng xã hội Nguyễn Chí Công", Rect { x: cx, y, w: cw, h: 20.0 }, 11.5, 400, false, rgba(0x88, 0x8E, 0x9B, 0xFF));
                 }
                 1 => {
-                    draw_text(&ctx, dwrite, &brush, "Dynamic Island (PixelPerch WinRust)", Rect { x: cx, y, w: cw, h: 30.0 }, 22.0, 700, false, rgba(0xFF, 0xFF, 0xFF, 0xFF));
+                    draw_text(&ctx, dwrite, &brush, "Dynamic Island (ConGOS WinRust)", Rect { x: cx, y, w: cw, h: 30.0 }, 22.0, 700, false, rgba(0xFF, 0xFF, 0xFF, 0xFF));
                     y += 44.0;
                     draw_toggle_row(&ctx, dwrite, &brush, &mut hits, cx, &mut y, cw, "Bật Dynamic Island", "Hiển thị thanh dynamic siêu nhẹ ở mép trên", cfg.dynamic.enabled, HitAction::ToggleDynamicEnabled);
                     draw_choice_row(&ctx, dwrite, &brush, &mut hits, cx, &mut y, cw, "Màn hình hiển thị", "Giữ cố định màn chính để không lag khi kéo chuột qua màn phụ", &[
@@ -527,33 +530,33 @@ impl SettingsWin {
                         ("Kính 50%", cfg.dynamic.glass_alpha > 0x45 && cfg.dynamic.glass_alpha <= 0x90, HitAction::SetGlassAlpha(0x80)),
                         ("Đậm 75%", cfg.dynamic.glass_alpha > 0x90, HitAction::SetGlassAlpha(0xC0)),
                     ]);
-                    draw_toggle_row(&ctx, dwrite, &brush, &mut hits, cx, &mut y, cw, "Thanh Dock WinRust (khi ở chế độ Nhẹ)", "Tự động tắt khi chuyển sang WacOS Shell để tránh đè Dock", cfg.dynamic.winrust_dock, HitAction::ToggleWinrustDock);
+                    draw_toggle_row(&ctx, dwrite, &brush, &mut hits, cx, &mut y, cw, "Thanh Dock WinRust (khi ở chế độ Nhẹ)", "Tự động tắt khi chuyển sang macOS Shell để tránh đè Dock", cfg.dynamic.winrust_dock, HitAction::ToggleWinrustDock);
                     draw_toggle_row(&ctx, dwrite, &brush, &mut hits, cx, &mut y, cw, "Ẩn khi toàn màn hình", "Tự ẩn khi chơi game hoặc xem video fullscreen", cfg.dynamic.hide_in_fullscreen, HitAction::ToggleFullscreenHide);
                 }
                 2 => {
-                    draw_text(&ctx, dwrite, &brush, "Giao diện macOS (WacOS Shell)", Rect { x: cx, y, w: cw, h: 30.0 }, 22.0, 700, false, rgba(0xFF, 0xFF, 0xFF, 0xFF));
+                    draw_text(&ctx, dwrite, &brush, "Giao diện macOS (ConGOS Shell)", Rect { x: cx, y, w: cw, h: 30.0 }, 22.0, 700, false, rgba(0xFF, 0xFF, 0xFF, 0xFF));
                     y += 44.0;
-                    draw_choice_row(&ctx, dwrite, &brush, &mut hits, cx, &mut y, cw, "Chủ đề Liquid Glass", "Áp dụng cho WacOSShell (Menu Bar, Dock, Control Center)", &[
+                    draw_choice_row(&ctx, dwrite, &brush, &mut hits, cx, &mut y, cw, "Chủ đề Liquid Glass", "Áp dụng cho Menu Bar, Dock, Control Center của ConGOS", &[
                         ("Golden", cfg.wacos.theme == WacosTheme::Golden, HitAction::SetWacosTheme(WacosTheme::Golden)),
                         ("Tahoe", cfg.wacos.theme == WacosTheme::Tahoe, HitAction::SetWacosTheme(WacosTheme::Tahoe)),
                         ("Sequoia", cfg.wacos.theme == WacosTheme::Sequoia, HitAction::SetWacosTheme(WacosTheme::Sequoia)),
                         ("Leopard", cfg.wacos.theme == WacosTheme::Leopard, HitAction::SetWacosTheme(WacosTheme::Leopard)),
                     ]);
-                    draw_toggle_row(&ctx, dwrite, &brush, &mut hits, cx, &mut y, cw, "Thanh tiêu đề nút macOS ở chế độ Nhẹ", "Chạy WacOSTitleBars riêng (~5MB RAM) mà không cần WacOSShell", cfg.wacos.titlebars, HitAction::ToggleTitlebars);
-                    draw_toggle_row(&ctx, dwrite, &brush, &mut hits, cx, &mut y, cw, "Hiệu ứng mở/đóng cửa sổ", "Hoạt ảnh phóng thu kiểu macOS trong WacOS", cfg.wacos.animate_windows, HitAction::ToggleAnimate);
+                    draw_toggle_row(&ctx, dwrite, &brush, &mut hits, cx, &mut y, cw, "Thanh tiêu đề nút macOS ở chế độ Nhẹ", "Chạy riêng nút đèn giao thông (~5MB RAM) không cần mở full Shell", cfg.wacos.titlebars, HitAction::ToggleTitlebars);
+                    draw_toggle_row(&ctx, dwrite, &brush, &mut hits, cx, &mut y, cw, "Hiệu ứng mở/đóng cửa sổ", "Hoạt ảnh phóng thu kiểu macOS", cfg.wacos.animate_windows, HitAction::ToggleAnimate);
                     draw_toggle_row(&ctx, dwrite, &brush, &mut hits, cx, &mut y, cw, "Đặt Menu Bar xuống cạnh Dock", "Đưa thanh menu xuống dưới cùng màn hình", cfg.wacos.menubar_bottom, HitAction::ToggleMenubarBottom);
                 }
                 _ => {
-                    draw_text(&ctx, dwrite, &brush, "File Explorer (rustyfiles GPUI)", Rect { x: cx, y, w: cw, h: 30.0 }, 22.0, 700, false, rgba(0xFF, 0xFF, 0xFF, 0xFF));
+                    draw_text(&ctx, dwrite, &brush, "File Explorer (ConGOS)", Rect { x: cx, y, w: cw, h: 30.0 }, 22.0, 700, false, rgba(0xFF, 0xFF, 0xFF, 0xFF));
                     y += 44.0;
-                    draw_toggle_row(&ctx, dwrite, &brush, &mut hits, cx, &mut y, cw, "Dùng rustyfiles làm Explorer của ConGOS", "Mở rustyfiles.exe thay thế Finder / Windows Explorer khi gọi từ ConGOS", cfg.explorer.use_rustyfiles, HitAction::ToggleUseRustyfiles);
+                    draw_toggle_row(&ctx, dwrite, &brush, &mut hits, cx, &mut y, cw, "Dùng ConGOS Explorer làm trình quản lý tệp", "Thay thế Explorer mặc định khi mở thư mục từ ConGOS", cfg.explorer.use_rustyfiles, HitAction::ToggleUseRustyfiles);
                     let card = Rect { x: cx, y, w: cw, h: 66.0 };
                     fill_rr(&ctx, &brush, card, 10.0, rgba(0xFF, 0xFF, 0xFF, 0x10));
                     draw_text(&ctx, dwrite, &brush, "Khởi chạy File Explorer", Rect { x: cx + 14.0, y: y + 10.0, w: cw - 190.0, h: 20.0 }, 13.5, 600, false, rgba(0xFF, 0xFF, 0xFF, 0xFF));
-                    draw_text(&ctx, dwrite, &brush, "Mở cửa sổ rustyfiles ngay (chỉ tốn RAM khi cửa sổ đang mở)", Rect { x: cx + 14.0, y: y + 32.0, w: cw - 190.0, h: 20.0 }, 11.5, 400, false, rgba(0xB0, 0xB5, 0xC0, 0xFF));
+                    draw_text(&ctx, dwrite, &brush, "Mở cửa sổ ConGOS Explorer ngay (chỉ tốn RAM khi đang mở)", Rect { x: cx + 14.0, y: y + 32.0, w: cw - 190.0, h: 20.0 }, 11.5, 400, false, rgba(0xB0, 0xB5, 0xC0, 0xFF));
                     let btn = Rect { x: cx + cw - 160.0, y: y + 17.0, w: 146.0, h: 32.0 };
                     fill_rr(&ctx, &brush, btn, 8.0, rgba(0x2B, 0xE4, 0xEA, 0xDD));
-                    draw_text(&ctx, dwrite, &brush, "Mở rustyfiles", btn, 12.5, 600, true, rgba(0x0B, 0x12, 0x16, 0xFF));
+                    draw_text(&ctx, dwrite, &brush, "Mở Explorer", btn, 12.5, 600, true, rgba(0x0B, 0x12, 0x16, 0xFF));
                     hits.push((btn, HitAction::OpenExplorer));
                 }
             }
