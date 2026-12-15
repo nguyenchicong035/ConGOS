@@ -83,10 +83,11 @@ fn run() -> windows::core::Result<()> {
     unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
         let open_settings = std::env::args().any(|a| a == "--settings");
+        let silent = std::env::args().any(|a| a == "--silent");
         let mutex = CreateMutexW(None, true, w!("Local\\ConGOS.SingleInstance"))?;
         if GetLastError() == ERROR_ALREADY_EXISTS {
-            if let Ok(existing) = FindWindowW(HOST_CLASS, None) {
-                if open_settings {
+            if !silent {
+                if let Ok(existing) = FindWindowW(HOST_CLASS, None) {
                     let _ = PostMessageW(Some(existing), WM_APP_SHOW_SETTINGS, WPARAM(0), LPARAM(0));
                 }
             }
