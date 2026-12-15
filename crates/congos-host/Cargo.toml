@@ -2,7 +2,9 @@
 name = "congos-host"
 version.workspace = true
 edition.workspace = true
+authors.workspace = true
 license.workspace = true
+homepage.workspace = true
 repository.workspace = true
 description = "ConGOS unified WinRust shell supervisor, settings UI, and updater"
 

@@ -5,7 +5,9 @@ members = ["crates/congos-host"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
+authors = ["CongDev <113708372+nguyenchicong035@users.noreply.github.com>"]
 license = "MIT"
+homepage = "https://github.com/nguyenchicong035/ConGOS"
 repository = "https://github.com/nguyenchicong035/ConGOS"
 
 [profile.release]

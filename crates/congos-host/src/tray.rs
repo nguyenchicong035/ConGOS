@@ -71,9 +71,9 @@ impl Tray {
                 let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
             }
             let _ = AppendMenuW(menu, MF_STRING, ID_SETTINGS as usize, &HSTRING::from("Cài đặt ConGOS"));
-            let _ = AppendMenuW(menu, MF_STRING, ID_EXPLORER as usize, &HSTRING::from("Mở File Explorer (rustyfiles)"));
+            let _ = AppendMenuW(menu, MF_STRING, ID_EXPLORER as usize, &HSTRING::from("Mở File Explorer (ConGOS)"));
             let mode_label = match mode {
-                ShellMode::Winrust => "Chuyển sang WacOS Liquid Glass",
+                ShellMode::Winrust => "Chuyển sang Giao diện macOS Liquid Glass",
                 ShellMode::Wacos => "Chuyển sang WinRust Tiết kiệm RAM",
             };
             let _ = AppendMenuW(menu, MF_STRING, ID_MODE as usize, &HSTRING::from(mode_label));

@@ -1,2 +1,30 @@
+#include <winver.h>
 #define RT_MANIFEST 24
 1 RT_MANIFEST "app.manifest"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION 0,1,0,0
+PRODUCTVERSION 0,1,0,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "Nguyen Chi Cong (CongDev)"
+      VALUE "Comments", "https://github.com/nguyenchicong035/ConGOS"
+      VALUE "FileDescription", "ConGOS"
+      VALUE "FileVersion", "0.1.0.0"
+      VALUE "InternalName", "congos"
+      VALUE "LegalCopyright", "Copyright (C) 2026 CongDev (nguyenchicong035)"
+      VALUE "OriginalFilename", "congos.exe"
+      VALUE "ProductName", "ConGOS"
+      VALUE "ProductVersion", "0.1.0.0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END
